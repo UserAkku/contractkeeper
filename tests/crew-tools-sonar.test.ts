@@ -30,6 +30,11 @@ function tempRepo(): string {
   writeFileSync(join(dir, ".gitignore"), "node_modules\n");
   mkdirSync(join(dir, "examples", "catalog-api"), { recursive: true });
   writeFileSync(join(dir, "examples", "catalog-api", "data.ts"), "export const price = 1;\n");
+  mkdirSync(join(dir, "contracts"), { recursive: true });
+  writeFileSync(
+    join(dir, "contracts", "released-contract.json"),
+    JSON.stringify({ endpoints: [{ id: "products.list", path: "/products", required: { "products[].priceCents": "number" } }] })
+  );
   execFileSync("git", ["-C", dir, "add", "-A"]);
   execFileSync("git", ["-C", dir, "commit", "-q", "-m", "base"]);
   return dir;

@@ -510,6 +510,15 @@ export function createCrewTools(ctx: CrewContext) {
           return { files, filesChanged: files.length, lines, withinScope: outside.length === 0, outsideScope: outside };
         })(),
         consumerAfter: bundle.read<{ ok?: boolean; failing?: string[] }>("probe_after") ?? null,
+        // The contract the repair has to satisfy, so the Auditor checks a type
+        // against the frozen document instead of assuming one.
+        contract: (() => {
+          try {
+            return loadContract(ctx.contractDir);
+          } catch {
+            return null;
+          }
+        })(),
         sonar
       };
       bundle.write("audit_packet", packet);

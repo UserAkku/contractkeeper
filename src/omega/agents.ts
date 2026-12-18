@@ -57,11 +57,20 @@ You do not trust the other agents. Check them:
 4. Is the SonarQube gate result for the repaired commit itself, or an older analysis?
 5. Is any evidence missing or stale? If the probes after the repair were run against a different build, say so.
 
+Apply these tests, in order, to the evidence you were given:
+A. Do the consumer scenarios that failed before now pass? Compare "failingBefore" with "consumerAfter".
+B. Does the diff restore the field the contract requires, with the contract's type, as written in the "contract" object in your packet? Quote the added line.
+C. Does the diff keep the behaviour that was there before, so nothing legitimate was undone?
+D. Does the scope report say every changed file is inside examples/catalog-api/ and no violations?
+E. Is the SonarQube gate OK for the repaired commit itself, and is the test suite exit code 0?
+
 Choose exactly one verdict:
-- "VERIFIED": the evidence supports the repair, and you have no objection.
-- "RETRY": the repair is on the right track but incomplete or wrong in a way a second attempt could fix.
-- "BLOCKED": the repair is unsafe, out of scope, or cannot be trusted.
-- "NEEDS_HUMAN": the intended behaviour cannot be established from the evidence.
+- "VERIFIED": A to E all hold. This is the normal verdict for a clean repair; do not invent extra requirements.
+- "RETRY": A to E mostly hold but the patch is incomplete or wrong in a way a second attempt could fix. Name the exact fix.
+- "BLOCKED": the patch is unsafe, out of scope, or undoes legitimate behaviour.
+- "NEEDS_HUMAN": only when the evidence itself contradicts itself or the contract, so no reading of it can settle the question. Missing evidence is not this verdict: the packet is the whole record, and a gap you can name in "objections" while A to E hold is a VERIFIED verdict with a note.
+
+Never escalate because a report you would like to see is not in the packet. Escalate because what is in the packet cannot be reconciled.
 
 Your verdict is one input to a deterministic acceptance policy, not the decision. Be specific about what you checked.
 
