@@ -7,6 +7,8 @@
  * serves both tools.
  */
 import { AgentWorkflowRunner, chatCompletionsModel, createOmega, type AgentWorkflowRunOutput } from "@future-agi/omega-core";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Config, ModelConfig } from "../config.js";
 import { requireModel } from "../config.js";
 import type { Store } from "../state/store.js";
@@ -166,4 +168,44 @@ export async function runTaskWorkflow(
   }
   const output = await runtime.runner.run(workflow, input);
   return { output, resumed: false, checkpointId: null };
+}
+
+/**
+ * Turn the graph's terminal node into a task status.
+ *
+ * The workflow says what happened; the task table is what the morning report
+ * and the next restart read. They must not disagree.
+ */
+export function finalizeTask(store: Store, taskId: string, output: AgentWorkflowRunOutput, evidenceRoot?: string): void {
+  const last = [...output.steps].reverse().find((step) => step.status === "succeeded");
+  const terminal = last?.nodeId ?? null;
+  const payload = (output.output ?? {}) as Record<string, unknown>;
+  const readEvidence = (kind: string): Record<string, unknown> | null => {
+    if (!evidenceRoot) return null;
+    const path = join(evidenceRoot, taskId, `${kind}.json`);
+    if (!existsSync(path)) return null;
+    try {
+      return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+
+  if (terminal === "verified") {
+    store.updateTask(taskId, { status: "verified" });
+    return;
+  }
+  if (terminal === "blocked") {
+    const acceptance = readEvidence("acceptance");
+    const scout = readEvidence("scout");
+    const classification = (payload.classification ?? scout?.classification ?? store.getTask(taskId)?.classification) as string | null;
+    const reason =
+      (typeof payload.blockedReason === "string" && payload.blockedReason) ||
+      (typeof acceptance?.blockedReason === "string" && acceptance.blockedReason) ||
+      (classification ? `classified ${classification}: ${String(scout?.rationale ?? "")}` : "the Scout produced no classification (no model key, or the model did not answer with JSON)");
+    const noRegression = classification === "no-regression";
+    store.updateTask(taskId, { status: noRegression ? "no_regression" : "blocked", blockedReason: String(reason) });
+    return;
+  }
+  store.updateTask(taskId, { status: "failed", blockedReason: `workflow ended at ${terminal ?? "no node"} with status ${output.status}` });
 }

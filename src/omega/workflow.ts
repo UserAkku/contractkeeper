@@ -86,10 +86,16 @@ export function buildWorkflow(): AgentWorkflow {
         config: { tool: "sonar_gate", arguments: { taskId: "{{input.taskId}}", commit: "{{nodes.repair.commit}}" } }
       },
       {
+        id: "audit_packet",
+        kind: "tool",
+        label: "Assemble the audit packet from evidence",
+        config: { tool: "audit_packet", arguments: { taskId: "{{input.taskId}}" } }
+      },
+      {
         id: "auditor",
         kind: "agent",
         label: "Compatibility Auditor challenges the repair",
-        config: { agentId: "auditor" }
+        config: { agentId: "auditor", inputFrom: "nodes.audit_packet" }
       },
       {
         id: "auditor_parse",
@@ -143,31 +149,29 @@ export function buildWorkflow(): AgentWorkflow {
       { id: "e8", source: "engineer_parse", target: "repair" },
       { id: "e9", source: "repair", target: "regression" },
       { id: "e10", source: "regression", target: "sonar" },
-      { id: "e11", source: "sonar", target: "auditor" },
-      { id: "e12", source: "repair", target: "auditor" },
-      { id: "e13", source: "regression", target: "auditor" },
-      { id: "e14", source: "scout_parse", target: "auditor" },
-      { id: "e15", source: "auditor", target: "auditor_parse" },
-      { id: "e16", source: "auditor_parse", target: "acceptance" },
-      { id: "e17", source: "acceptance", target: "accept" },
+      { id: "e11", source: "sonar", target: "audit_packet" },
+      { id: "e12", source: "audit_packet", target: "auditor" },
+      { id: "e13", source: "auditor", target: "auditor_parse" },
+      { id: "e14", source: "auditor_parse", target: "acceptance" },
+      { id: "e15", source: "acceptance", target: "accept" },
       {
-        id: "e18",
+        id: "e16",
         source: "accept",
         target: "compose",
         kind: "branch",
         condition: { path: "output.verified", equals: true }
       },
       {
-        id: "e19",
+        id: "e17",
         source: "accept",
         target: "repair",
         kind: "branch",
         label: "bounded retry",
         loop: { until: { path: "output.retryable", equals: false }, maxPasses: 2 }
       },
-      { id: "e20", source: "accept", target: "blocked", kind: "fallback" },
-      { id: "e21", source: "compose", target: "publish" },
-      { id: "e22", source: "publish", target: "verified" }
+      { id: "e18", source: "accept", target: "blocked", kind: "fallback" },
+      { id: "e19", source: "compose", target: "publish" },
+      { id: "e20", source: "publish", target: "verified" }
     ],
     metadata: {
       acceptance: "src/verification/acceptance.ts",
@@ -189,6 +193,7 @@ export const WORKFLOW_ORDER = [
   "repair",
   "regression",
   "sonar",
+  "audit_packet",
   "auditor",
   "auditor_parse",
   "acceptance",

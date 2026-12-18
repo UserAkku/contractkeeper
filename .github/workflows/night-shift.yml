@@ -1,0 +1,78 @@
+name: Night shift
+
+# The six-hour unattended run.
+#
+# GitHub-hosted runners cap a single job at six hours, so this runs the shift for
+# 5h40m inside one job and keeps the evidence: the hash-chained run log, the
+# morning report, and every artifact the crew produced. The timestamp is
+# third-party: it is GitHub's, not ours.
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Length of the shift in hours"
+        default: "5.7"
+      poll_seconds:
+        description: "Seconds between repository polls"
+        default: "600"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  shift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Tirion
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh -o /tmp/tirion-install.sh
+          sh /tmp/tirion-install.sh --no-app --no-shell-update
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Tirion version
+        run: tirion --version
+
+      - name: Run the shift
+        env:
+          CK_MODEL: ${{ vars.CK_MODEL }}
+          CK_MODEL_API_KEY: ${{ secrets.CK_MODEL_API_KEY }}
+          TIRION_BIN: tirion
+          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          CK_SHIFT_ID: shift-${{ github.run_id }}
+        run: |
+          bash scripts/supervise.sh --hours "${{ inputs.hours }}" --poll-seconds "${{ inputs.poll_seconds }}"
+
+      - name: Morning report
+        if: always()
+        run: npx tsx src/cli.ts report --shift "shift-${{ github.run_id }}" || true
+
+      - name: Verify the log chain
+        if: always()
+        run: npx tsx src/cli.ts verify-log --path "runs/shift-${{ github.run_id }}.jsonl" || true
+
+      - name: Upload the night's evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: night-shift-${{ github.run_id }}
+          path: |
+            runs/
+            .ck-work/evidence/
+          if-no-files-found: ignore
+          retention-days: 30

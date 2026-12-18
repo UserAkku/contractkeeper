@@ -418,6 +418,34 @@ export function createCrewTools(ctx: CrewContext) {
     }
   });
 
+  const auditPacket = tool({
+    name: "audit_packet",
+    description: "Assemble everything the Auditor needs to challenge the repair, from stored evidence.",
+    inputSchema: { taskId: "string" },
+    execute: ({ taskId }: { taskId: string }) => {
+      const bundle = evidence(ctx, taskId);
+      const scout = bundle.read<Record<string, unknown>>("scout");
+      const patch = bundle.read<Record<string, unknown>>("patch");
+      const regression = bundle.read<Record<string, unknown>>("regression");
+      const before = bundle.read<{ failing?: string[] }>("probe_before");
+      const sonar = bundle.read<Record<string, unknown>>("sonar");
+      const packet = {
+        taskId,
+        scout,
+        failingBefore: before?.failing ?? [],
+        patch: patch
+          ? { commit: patch.commit, filesChanged: patch.filesChanged, diff: String(patch.diff ?? "").slice(0, 8000) }
+          : null,
+        regression: regression
+          ? { testsExitCode: regression.testsExitCode, probesOk: (regression.probes as { ok?: boolean } | undefined)?.ok ?? null }
+          : null,
+        sonar
+      };
+      bundle.write("audit_packet", packet);
+      return packet;
+    }
+  });
+
   const composePr = tool({
     name: "compose_pr",
     description: "Build the pull request title and body from stored evidence. Facts only, no model.",
@@ -479,7 +507,7 @@ export function createCrewTools(ctx: CrewContext) {
     }
   });
 
-  return { probeCandidate, parseScout, parseEngineer, parseAuditor, tirionRepair, runRegression, sonarGate, acceptance, composePr, publish };
+  return { probeCandidate, parseScout, parseEngineer, parseAuditor, tirionRepair, runRegression, sonarGate, auditPacket, acceptance, composePr, publish };
 }
 
 export function buildPullRequestBody(input: {

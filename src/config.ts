@@ -3,6 +3,7 @@
  * process.env, so a missing key produces one precise message instead of a
  * confusing failure three layers down.
  */
+import { resolve } from "node:path";
 import { ConfigError } from "./errors.js";
 
 export interface ModelConfig {
@@ -92,9 +93,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tirionTimeoutSeconds: Number(optional(env, "TIRION_TIMEOUT_SECONDS") ?? "420"),
     github,
     sonar,
-    dbPath: optional(env, "CK_DB") ?? "./contractkeeper.db",
-    logDir: optional(env, "CK_LOG_DIR") ?? "./runs",
-    workDir: optional(env, "CK_WORK_DIR") ?? "./.ck-work",
+    dbPath: resolve(optional(env, "CK_DB") ?? "./contractkeeper.db"),
+    logDir: resolve(optional(env, "CK_LOG_DIR") ?? "./runs"),
+    workDir: resolve(optional(env, "CK_WORK_DIR") ?? "./.ck-work"),
     faultAfterPrCreate: optional(env, "CK_FAULT_AFTER_PR_CREATE") === "1"
   };
 }

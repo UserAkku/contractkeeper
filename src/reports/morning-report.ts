@@ -125,7 +125,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
       const scout = evidence.find((e) => e.kind === "scout")?.data ?? {};
       const acceptance = evidence.find((e) => e.kind === "acceptance")?.data as { checks?: { title: string; ok: boolean; detail: string }[] } | undefined;
       const checks = (acceptance?.checks ?? [])
-        .map((check) => `<li class="${check.ok ? "pass" : "fail"}"><span>${check.ok ? "PASS" : "FAIL"}</span> ${esc(check.title)} <em>${esc(check.detail)}</em></li>`)
+        .map((check) => `<li class="${check.ok ? "pass" : "fail"}"><span>${check.ok ? "PASS" : "FAIL"}</span> <b>${esc(check.title)}</b> <em>${esc(check.detail)}</em></li>`)
         .join("");
       const pr = task.prNumber
         ? input.repoUrl
@@ -136,7 +136,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
         ? `<a href="${esc(input.sonarHost)}/dashboard?id=${encodeURIComponent(input.sonarProject)}">gate ${esc(task.sonarAnalysis ?? "n/a")}</a>`
         : "gate not configured";
       return `<article class="card">
-  <header><h3>${esc(scout.expectedField ?? "contract restored")}</h3><span class="tag ok">verified</span></header>
+  <header><h3>Restored <code>${esc(scout.expectedField ?? "the contract")}</code> on ${esc(scout.endpoint ?? "the API")}</h3><span class="tag ok">verified</span></header>
   <p class="lede">${esc(scout.rationale ?? "")}</p>
   <dl>
     <div><dt>Endpoint</dt><dd>${esc(scout.endpoint ?? "")}</dd></div>
@@ -200,7 +200,9 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
   ul.checks li span{font-family:ui-monospace,monospace;font-size:11px;margin-right:8px;color:var(--muted)}
   ul.checks li.pass span{color:var(--green)}
   ul.checks li.fail span{color:var(--red)}
-  ul.checks em{color:var(--muted);font-style:normal}
+  ul.checks em{color:var(--muted);font-style:normal;font-size:13px}
+  ul.checks em::before{content:"· ";color:#4a5563}
+  ul.checks b{font-weight:500}
   ul.log{list-style:none;padding:0;margin:0;font-family:ui-monospace,monospace;font-size:13px}
   ul.log li{padding:6px 0;border-bottom:1px solid var(--line);color:#c9d1db}
   ul.log time{color:var(--muted);margin-right:10px}

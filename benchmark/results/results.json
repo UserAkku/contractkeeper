@@ -1,0 +1,233 @@
+{
+  "summary": {
+    "baselineCommit": "32b3689f4059138954fe79ccde0291adf5d86ca4",
+    "corpusSize": 19,
+    "valid": 19,
+    "invalid": 0,
+    "breaking": 10,
+    "compatible": 9,
+    "truePositives": 8,
+    "falsePositives": 0,
+    "trueNegatives": 9,
+    "falseNegatives": 2,
+    "precision": 1,
+    "recall": 0.8,
+    "specificity": 1,
+    "contractFrozenHash": "988f1b68b30db764ed77bcc01c303feb51f120c9da3df6c00d598d817ed550b6",
+    "contractCurrentHash": "988f1b68b30db764ed77bcc01c303feb51f120c9da3df6c00d598d817ed550b6",
+    "scenariosFrozenHash": "1f0f0c6d84a79c82348c8445a5069ef49fce23a72ed63a90b93bd69681711b77",
+    "scenariosCurrentHash": "1f0f0c6d84a79c82348c8445a5069ef49fce23a72ed63a90b93bd69681711b77",
+    "contractsFrozenBeforeRun": true,
+    "repairStage": "not run: the repair stage needs a model key (CK_MODEL). Detection below is the deterministic half."
+  },
+  "outcomes": [
+    {
+      "id": "B01-rename-priceCents",
+      "label": "breaking",
+      "kind": "field rename",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.products.price",
+        "consumer.product.detail"
+      ],
+      "candidateCommit": "cb7e45b44d83d3ff2028bc1bb2a0e56ac7f56ae5",
+      "note": "The consumer reads priceCents. The backend's own tests still pass."
+    },
+    {
+      "id": "B02-price-as-string",
+      "label": "breaking",
+      "kind": "type change",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.products.price",
+        "consumer.product.detail"
+      ],
+      "candidateCommit": "95127ae8b10d047f5b35f8fe2235dcb36f3dc9a0",
+      "note": "A price becomes a string, so the consumer formats it as $NaN."
+    },
+    {
+      "id": "B03-drop-currency",
+      "label": "breaking",
+      "kind": "field removed",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.products.price"
+      ],
+      "candidateCommit": "65121a21e389c8849a76c0a71f5041698d49d6a1",
+      "note": "currency disappears from one product, so the rendered price loses its unit."
+    },
+    {
+      "id": "B04-inventory-quantity-rename",
+      "label": "breaking",
+      "kind": "field rename",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.inventory.count"
+      ],
+      "candidateCommit": "c7059eb889f4ed6b278c0bcd06bcafc96d16b763",
+      "note": "The warehouse screen sums quantity."
+    },
+    {
+      "id": "B05-order-total-rename",
+      "label": "breaking",
+      "kind": "field rename",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.order.total"
+      ],
+      "candidateCommit": "83b351e3c25ad81a9288a98a1948b883689c1350",
+      "note": "The receipt prints totalCents."
+    },
+    {
+      "id": "B06-status-created",
+      "label": "breaking",
+      "kind": "status code change",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.products.price"
+      ],
+      "candidateCommit": "6d97d3e977ca3de41a645f91c30d8ea9112d0e4d",
+      "note": "A 201 on a read endpoint breaks clients that switch on 200."
+    },
+    {
+      "id": "B07-inventory-envelope-rename",
+      "label": "breaking",
+      "kind": "envelope rename",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.inventory.count"
+      ],
+      "candidateCommit": "66afbc7cc351fed5a65c2bf92b572e137419e3e1",
+      "note": "The client reads body.items."
+    },
+    {
+      "id": "B08-single-product-rename",
+      "label": "breaking",
+      "kind": "field rename, one endpoint",
+      "outcome": "true-positive",
+      "detected": true,
+      "failingScenarios": [
+        "consumer.product.detail"
+      ],
+      "candidateCommit": "92fd6f02885156f55cf15b9b121c6c9892768b9f",
+      "note": "Only the detail endpoint changes; the list endpoint stays correct."
+    },
+    {
+      "id": "C01-add-description",
+      "label": "compatible",
+      "kind": "field added",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "62b49f9dcaf5890f85f1b1745ca9ec9c7fe87361",
+      "note": "An added optional field is backward compatible."
+    },
+    {
+      "id": "C02-extra-product",
+      "label": "compatible",
+      "kind": "data change",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "2894d7eae3a037f6d5d6c4c1cd631df7cb5bdb85",
+      "note": "A new product does not change the contract."
+    },
+    {
+      "id": "C03-rename-product",
+      "label": "compatible",
+      "kind": "data change",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "99e036c66483534fa002e1d2466f45bd027a4b7d",
+      "note": "A display name is not a contract field."
+    },
+    {
+      "id": "C04-health-alias",
+      "label": "compatible",
+      "kind": "endpoint added",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "593a8450bd67b09ab0d9650738069c3ba445c41a",
+      "note": "A new alias for an existing endpoint is additive."
+    },
+    {
+      "id": "C05-inventory-extra-field",
+      "label": "compatible",
+      "kind": "field added",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "fc6e36221e5b9feeff1373484b238668c7a3d6b7",
+      "note": "An extra field on an inventory row is additive."
+    },
+    {
+      "id": "C06-cache-header",
+      "label": "compatible",
+      "kind": "header change",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "ba866027c7e48472b596e1e03292e6a4d996411d",
+      "note": "The consumer does not read cache headers."
+    },
+    {
+      "id": "C07-order-status-value",
+      "label": "compatible",
+      "kind": "data change",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "9dbce12b9d837ea7288cb32835f5d5b85542d60f",
+      "note": "status stays a string inside the declared set."
+    },
+    {
+      "id": "C08-stock-number-change",
+      "label": "compatible",
+      "kind": "data change",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "6b5b26bc963f7b9a787db22f5cc17bbe02512df9",
+      "note": "A quantity changing is business data, not a contract change."
+    },
+    {
+      "id": "B09-currency-semantics",
+      "label": "breaking",
+      "kind": "semantic change",
+      "outcome": "false-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "61b404ba71ce397c253f4561629ef208868a90f8",
+      "note": "The shape is unchanged, so a structural probe cannot see it. This is a known blind spot: the consumer now charges the wrong currency."
+    },
+    {
+      "id": "B10-silent-pagination",
+      "label": "breaking",
+      "kind": "behaviour change",
+      "outcome": "false-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "15143764c90bbd8b43506b31538bb772fa2ed5b0",
+      "note": "One product silently disappears from the list. Nothing in the contract forbids it, so the probe only catches it if it counts items."
+    },
+    {
+      "id": "C09-drop-unused-stock",
+      "label": "compatible",
+      "kind": "field removed",
+      "outcome": "true-negative",
+      "detected": false,
+      "failingScenarios": [],
+      "candidateCommit": "660d9568b2a21fe64f1d27c7710482a3668bc024",
+      "note": "No consumer reads stock, but the frozen contract still requires it. A strict contract checker flags this; that is a false positive by consumer need and a true positive by contract."
+    }
+  ]
+}

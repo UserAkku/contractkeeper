@@ -8,7 +8,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import type { Store } from "./state/store.js";
 import type { ShiftLog } from "./log/jsonl.js";
-import { runTaskWorkflow, type CrewRuntime } from "./omega/runtime.js";
+import { finalizeTask, runTaskWorkflow, type CrewRuntime } from "./omega/runtime.js";
 
 export interface QueueEntry {
   readonly id: string;
@@ -29,6 +29,7 @@ export interface ShiftOptions {
   readonly repo: string;
   readonly contractHash: string;
   readonly maxTasks?: number;
+  readonly evidenceRoot: string;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -55,6 +56,7 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
     options.log.write({ event: "workflow.resumed", taskId: task.id, status: task.status, reason: "worker restart" });
     try {
       const result = await runTaskWorkflow(options.runtime, options.store, task.id);
+      finalizeTask(options.store, task.id, result.output, options.evidenceRoot);
       options.log.write({ event: "workflow.finished", taskId: task.id, resumed: result.resumed, status: result.output.status });
       resumed += 1;
     } catch (error) {
@@ -86,6 +88,7 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
     });
     try {
       const result = await runTaskWorkflow(options.runtime, options.store, next.id);
+      finalizeTask(options.store, next.id, result.output, options.evidenceRoot);
       options.log.write({ event: "workflow.finished", taskId: next.id, resumed: result.resumed, status: result.output.status });
     } catch (error) {
       options.store.updateTask(next.id, { status: "failed", blockedReason: error instanceof Error ? error.message : String(error) });

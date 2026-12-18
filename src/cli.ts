@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { loadConfig, requireGithub } from "./config.js";
 import { Store } from "./state/store.js";
 import { ShiftLog, verifyChain } from "./log/jsonl.js";
-import { createCrewRuntime, runTaskWorkflow } from "./omega/runtime.js";
+import { createCrewRuntime, finalizeTask, runTaskWorkflow } from "./omega/runtime.js";
 import { runShift } from "./scheduler.js";
 import { buildMorningReport } from "./reports/morning-report.js";
 import { tirionVersion } from "./tools/tirion.js";
@@ -89,6 +89,7 @@ async function runOneTask(): Promise<void> {
   log.write({ event: "task.created", taskId: id, base, candidate, repo });
   const runtime = createCrewRuntime({ config, store, log, repoRoot: ROOT, contractDir: CONTRACT_DIR, workRoot: config.workDir });
   const result = await runTaskWorkflow(runtime, store, id);
+  finalizeTask(store, id, result.output, join(config.workDir, "evidence"));
   log.write({ event: "task.finished", taskId: id, status: result.output.status, resumed: result.resumed });
   const final = store.getTask(id);
   console.log(JSON.stringify({ task: final, workflowStatus: result.output.status, resumed: result.resumed, output: result.output.output }, null, 2));
@@ -112,6 +113,7 @@ async function shift(): Promise<void> {
     queuePath,
     repo: config.github?.repository ?? "local",
     contractHash: hashFile(join(CONTRACT_DIR, "released-contract.json")),
+    evidenceRoot: join(config.workDir, "evidence"),
     maxTasks
   });
   console.log(JSON.stringify({ shiftId, ...result }, null, 2));
