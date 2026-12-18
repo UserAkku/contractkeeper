@@ -23,6 +23,8 @@ export interface SonarConfig {
   readonly token: string;
   readonly projectKey: string;
   readonly gateTimeoutSeconds: number;
+  /** Scanner command used to produce the analysis for the repaired commit before the gate is read. */
+  readonly scannerCmd: string | null;
 }
 
 export interface Config {
@@ -84,7 +86,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           host: (optional(env, "SONAR_HOST_URL") ?? "https://sonarcloud.io").replace(/\/+$/, ""),
           token: sonarToken,
           projectKey: sonarProject,
-          gateTimeoutSeconds: Number(optional(env, "SONAR_GATE_TIMEOUT_SECONDS") ?? "600")
+          gateTimeoutSeconds: Number(optional(env, "SONAR_GATE_TIMEOUT_SECONDS") ?? "600"),
+          scannerCmd: optional(env, "SONAR_SCANNER_CMD") ?? null
         }
       : null;
 

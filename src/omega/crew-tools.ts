@@ -358,6 +358,37 @@ export function createCrewTools(ctx: CrewContext) {
         ctx.log.write({ event: "verification.sonar", taskId, state: "NONE", detail: result.detail });
         return result;
       }
+      // Deterministic analysis for the repaired commit: scan the repair worktree
+      // first, so the analysis revision equals the commit the gate is read for.
+      const scanner = ctx.config.sonar?.scannerCmd ?? null;
+      const repairWorktree = join(ctx.workRoot, taskId, "repair");
+      if (scanner && existsSync(repairWorktree)) {
+        const scan = await run(
+          scanner,
+          [
+            `-Dsonar.host.url=${ctx.config.sonar?.host ?? ""}`,
+            `-Dsonar.token=${ctx.config.sonar?.token ?? ""}`,
+            `-Dsonar.projectKey=${ctx.config.sonar?.projectKey ?? ""}`,
+            `-Dsonar.scm.revision=${commit}`
+          ],
+          repairWorktree,
+          600000
+        );
+        evidence(ctx, taskId).write("sonar_scan", { commit, exitCode: scan.code, tail: scan.output.slice(-4000) });
+        ctx.log.write({ event: "verification.sonar_scan", taskId, commit, exitCode: scan.code, durationMs: Date.now() - startedAt });
+        if (scan.code !== 0) {
+          const failed = {
+            state: "NONE" as const,
+            analysisId: null,
+            analysedCommit: null,
+            conditions: [],
+            detail: `scan of ${commit.slice(0, 12)} failed with exit ${scan.code}`
+          };
+          evidence(ctx, taskId).write("sonar", failed);
+          ctx.log.write({ event: "verification.sonar", taskId, state: "NONE", detail: failed.detail });
+          return failed;
+        }
+      }
       const gate = await ctx.sonar.waitForGate(commit, {
         timeoutMs: (ctx.config.sonar?.gateTimeoutSeconds ?? 600) * 1000,
         intervalMs: 15000,
