@@ -500,6 +500,16 @@ export function createCrewTools(ctx: CrewContext) {
         regression: regression
           ? { testsExitCode: regression.testsExitCode, probesOk: (regression.probes as { ok?: boolean } | undefined)?.ok ?? null }
           : null,
+        // The scope report is stated explicitly so the Auditor can check it
+        // instead of objecting that it is missing.
+        scope: (() => {
+          const files = (patch?.filesChanged as string[] | undefined) ?? [];
+          const diffText = String(patch?.diff ?? "");
+          const lines = diffText.split("\n").filter((line) => /^[+-][^+-]/.test(line)).length;
+          const outside = files.filter((file) => !file.startsWith("examples/catalog-api/"));
+          return { files, filesChanged: files.length, lines, withinScope: outside.length === 0, outsideScope: outside };
+        })(),
+        consumerAfter: bundle.read<{ ok?: boolean; failing?: string[] }>("probe_after") ?? null,
         sonar
       };
       bundle.write("audit_packet", packet);
