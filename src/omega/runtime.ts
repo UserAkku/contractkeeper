@@ -44,6 +44,8 @@ export function resolveBaseUrl(model: ModelConfig): string {
 }
 
 export interface CrewRuntimeOptions {
+  /** Use this model instead of the configured one (the fallback path). */
+  readonly modelOverride?: ModelConfig | null;
   readonly config: Config;
   readonly store: Store;
   readonly log: ShiftLog;
@@ -83,8 +85,9 @@ export function createCrewRuntime(options: CrewRuntimeOptions): CrewRuntime {
 
   let modelLabel = "echo";
   let providers: ReturnType<typeof chatCompletionsModel>[] = [];
-  if (config.model) {
-    const model = requireModel(config);
+  const chosen = options.modelOverride ?? config.model;
+  if (chosen) {
+    const model = chosen;
     const vendor = model.model.split(":")[0] ?? "openai";
     const name = model.model.split(":").slice(1).join(":") || model.model;
     const provider = chatCompletionsModel({
@@ -110,7 +113,11 @@ export function createCrewRuntime(options: CrewRuntimeOptions): CrewRuntime {
     agents: [crew.scout.spec, crew.engineer.spec, crew.auditor.spec],
     maxSupersteps: 60,
     onCheckpoint: (checkpoint, context) => {
-      store.saveCheckpoint(`ck-${context.workflowId}`, checkpoint as unknown as { id: string; superstep: number; phase: string });
+      // Checkpoints belong to one task, not to the workflow in general: a second
+      // task must never resume from the first task's progress.
+      const state = (checkpoint as unknown as { state?: { input?: { taskId?: string } } }).state;
+      const taskId = state?.input?.taskId ?? "unknown";
+      store.saveCheckpoint(`ck-${context.workflowId}:${taskId}`, checkpoint as unknown as { id: string; superstep: number; phase: string });
       log.write({
         event: "workflow.checkpointed",
         workflowId: context.workflowId,
@@ -156,18 +163,41 @@ export async function runTaskWorkflow(
   runtime: CrewRuntime,
   store: Store,
   taskId: string
-): Promise<{ output: AgentWorkflowRunOutput; resumed: boolean; checkpointId: string | null }> {
+): Promise<{ output: AgentWorkflowRunOutput; resumed: boolean; checkpointId: string | null; usedFallback: boolean }> {
   const workflow = buildWorkflow();
-  const runKey = `ck-${workflow.id}`;
-  const latest = store.latestCheckpoint(runKey);
+  const runKey = `ck-${workflow.id}:${taskId}`;
   const input = { input: { taskId } };
-  if (latest) {
-    const checkpoint = JSON.parse(latest.payload) as Parameters<AgentWorkflowRunner["resume"]>[2]["checkpoint"];
-    const output = await runtime.runner.resume(workflow, input, { checkpoint });
-    return { output, resumed: true, checkpointId: latest.checkpointId };
+  const start = async (runner: AgentWorkflowRunner): Promise<AgentWorkflowRunOutput> => {
+    const latest = store.latestCheckpoint(runKey);
+    if (latest) {
+      const checkpoint = JSON.parse(latest.payload) as Parameters<AgentWorkflowRunner["resume"]>[2]["checkpoint"];
+      return runner.resume(workflow, input, { checkpoint });
+    }
+    return runner.run(workflow, input);
+  };
+
+  const resumedAtStart = store.latestCheckpoint(runKey) !== null;
+  try {
+    const output = await start(runtime.runner);
+    return { output, resumed: resumedAtStart, checkpointId: store.latestCheckpoint(runKey)?.checkpointId ?? null, usedFallback: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const fallback = runtime.ctx.config.modelFallback;
+    const capacity = /429|rate.?limit|quota|too many requests|insufficient/i.test(message);
+    if (!fallback || !capacity) throw error;
+    runtime.ctx.log.write({ event: "model.fallback", taskId, from: runtime.modelLabel, to: fallback.model, reason: message.slice(0, 300) });
+    const secondary = createCrewRuntime({
+      config: runtime.ctx.config,
+      store: runtime.ctx.store,
+      log: runtime.ctx.log,
+      repoRoot: runtime.ctx.repoRoot,
+      contractDir: runtime.ctx.contractDir,
+      workRoot: runtime.ctx.workRoot,
+      modelOverride: fallback
+    });
+    const output = await start(secondary.runner);
+    return { output, resumed: store.latestCheckpoint(runKey) !== null, checkpointId: store.latestCheckpoint(runKey)?.checkpointId ?? null, usedFallback: true };
   }
-  const output = await runtime.runner.run(workflow, input);
-  return { output, resumed: false, checkpointId: null };
 }
 
 /**

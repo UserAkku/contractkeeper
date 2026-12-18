@@ -67,9 +67,9 @@ export function buildWorkflow(): AgentWorkflow {
           tool: "tirion_repair",
           arguments: {
             taskId: "{{input.taskId}}",
-            instruction: "{{nodes.engineer_parse.instruction}}",
-            restores: "{{nodes.engineer_parse.restores}}",
-            keeps: "{{nodes.engineer_parse.keeps}}"
+            instruction: "{{nodes.engineer_parse.content.instruction}}",
+            restores: "{{nodes.engineer_parse.content.restores}}",
+            keeps: "{{nodes.engineer_parse.content.keeps}}"
           }
         }
       },
@@ -83,7 +83,7 @@ export function buildWorkflow(): AgentWorkflow {
         id: "sonar",
         kind: "tool",
         label: "SonarQube gate for the repaired commit",
-        config: { tool: "sonar_gate", arguments: { taskId: "{{input.taskId}}", commit: "{{nodes.repair.commit}}" } }
+        config: { tool: "sonar_gate", arguments: { taskId: "{{input.taskId}}", commit: "{{nodes.repair.content.commit}}" } }
       },
       {
         id: "audit_packet",
@@ -124,8 +124,8 @@ export function buildWorkflow(): AgentWorkflow {
           tool: "publish_pr",
           arguments: {
             taskId: "{{input.taskId}}",
-            title: "{{nodes.compose.title}}",
-            body: "{{nodes.compose.body}}"
+            title: "{{nodes.compose.content.title}}",
+            body: "{{nodes.compose.content.body}}"
           }
         }
       },
@@ -142,7 +142,7 @@ export function buildWorkflow(): AgentWorkflow {
         source: "triage",
         target: "engineer",
         kind: "branch",
-        condition: { path: "output.classification", equals: "safe-repair-candidate" }
+        condition: { path: "output.content.classification", equals: "safe-repair-candidate" }
       },
       { id: "e6", source: "triage", target: "blocked", kind: "fallback" },
       { id: "e7", source: "engineer", target: "engineer_parse" },
@@ -159,7 +159,7 @@ export function buildWorkflow(): AgentWorkflow {
         source: "accept",
         target: "compose",
         kind: "branch",
-        condition: { path: "output.verified", equals: true }
+        condition: { path: "output.content.verified", equals: true }
       },
       {
         id: "e17",
@@ -167,7 +167,7 @@ export function buildWorkflow(): AgentWorkflow {
         target: "repair",
         kind: "branch",
         label: "bounded retry",
-        loop: { until: { path: "output.retryable", equals: false }, maxPasses: 2 }
+        loop: { until: { path: "output.content.retryable", equals: false }, maxPasses: 2 }
       },
       { id: "e18", source: "accept", target: "blocked", kind: "fallback" },
       { id: "e19", source: "compose", target: "publish" },

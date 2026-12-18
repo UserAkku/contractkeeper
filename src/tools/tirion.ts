@@ -181,7 +181,7 @@ function readSessionId(resultFile: string, stderr: string): string | null {
 /** Stage everything the worker wrote, read it as a patch, then leave the tree as it was. */
 export function captureDiff(cwd: string): { patch: string; files: string[] } {
   try {
-    execFileSync("git", ["add", "-A"], { cwd, stdio: "ignore" });
+    execFileSync("git", ["add", "-A", "--", ".", ":(exclude)node_modules"], { cwd, stdio: "ignore" });
     const patch = execFileSync("git", ["diff", "--cached", "--binary"], { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
     const names = execFileSync("git", ["diff", "--cached", "--name-only"], { cwd, encoding: "utf8" });
     execFileSync("git", ["reset"], { cwd, stdio: "ignore" });

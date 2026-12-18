@@ -8,7 +8,7 @@
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { tool as omegaTool, type ToolDefinition } from "@future-agi/omega-core";
 import type { Config } from "../config.js";
 import type { Store } from "../state/store.js";
@@ -123,9 +123,18 @@ export function createCrewTools(ctx: CrewContext) {
           durationMs: Date.now() - startedAt,
           evidenceRef: ref.id
         });
+        let diffStat = "";
+        try {
+          diffStat = execFileSync("git", ["diff", "--stat", `${task.baseCommit}..${task.candidateCommit}`], { cwd: ctx.repoRoot, encoding: "utf8" }).trim();
+        } catch {
+          diffStat = "diff unavailable";
+        }
         return {
           ok: run.ok,
           failing: run.failing,
+          contract: contract.endpoints.map((endpoint) => ({ id: endpoint.id, method: endpoint.method, path: endpoint.path, status: endpoint.status, schema: endpoint.schema })),
+          consumerScenarios: scenarios.map((scenario) => ({ id: scenario.id, endpoint: scenario.endpoint, why: scenario.why })),
+          diffStat,
           scenarioCount: run.results.length,
           results: run.results.map((r) => ({
             scenarioId: r.scenarioId,
@@ -206,7 +215,7 @@ export function createCrewTools(ctx: CrewContext) {
       const worktree = join(ctx.workRoot, taskId, "repair");
       ensureBranchWorktree(ctx.repoRoot, worktree, branch, task.candidateCommit);
 
-      const schemaPath = join(worktree, ".ck-repair-schema.json");
+      const schemaPath = join(ctx.workRoot, taskId, `repair-schema-${attempt}.json`);
       writeFileSync(
         schemaPath,
         JSON.stringify({
@@ -238,8 +247,7 @@ export function createCrewTools(ctx: CrewContext) {
         prompt,
         timeoutSeconds: ctx.config.tirionTimeoutSeconds,
         resultFile,
-        outputSchemaPath: schemaPath,
-        sessionId: `ck-${taskId.replace(/[^a-zA-Z0-9._-]/g, "-")}-a${attempt}`,
+        sessionId: `ck-${taskId.replace(/[^a-zA-Z0-9._-]/g, "-")}-a${attempt}-${Date.now().toString(36)}`,
         permissionMode: "fail-on-ask",
         access: "workspace",
         onStart: (pid, argv) => {
@@ -375,7 +383,7 @@ export function createCrewTools(ctx: CrewContext) {
       const after = bundle.read<{ ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string }>("probe_after");
       const regression = bundle.read<{ testsExitCode: number; probes: { ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string } }>("regression");
       const sonar = bundle.read<{ state: "OK" | "ERROR" | "NONE" | "UNKNOWN"; analysedCommit: string | null; analysisId: string | null; detail: string }>("sonar");
-      const patch = bundle.read<{ commit: string }>("patch");
+      const patch = bundle.read<{ commit: string; ok?: boolean; failure?: string | null; tirion?: { stderrTail?: string } }>("patch");
       const auditor = bundle.read<{ verdict: "VERIFIED" | "RETRY" | "BLOCKED" | "NEEDS_HUMAN" }>("auditor");
 
       const worktree = join(ctx.workRoot, taskId, "repair");
@@ -410,7 +418,17 @@ export function createCrewTools(ctx: CrewContext) {
         evidenceRefs: bundle.refs().map((ref) => ref.id)
       };
 
-      const result = evaluateAcceptance(input);
+      const evaluated = evaluateAcceptance(input);
+      const result = { ...evaluated };
+      if (patch && patch.ok === false) {
+        const why = (patch.failure ?? patch.tirion?.stderrTail ?? "")
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .slice(-2)
+          .join(" ")
+          .slice(0, 240);
+        result.blockedReason = `the repair step failed: ${why}; ${result.blockedReason ?? ""}`.trim();
+      }
       const ref = bundle.write("acceptance", { ...result, input });
       ctx.store.recordStep(taskId, "acceptance", result.verified ? "succeeded" : "failed", result.blockedReason ?? "verified");
       ctx.log.write({ event: "verification.acceptance", taskId, verified: result.verified, retryable: result.retryable, blockedReason: result.blockedReason, evidenceRef: ref.id });

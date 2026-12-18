@@ -27,6 +27,7 @@ export interface SonarConfig {
 
 export interface Config {
   readonly model: ModelConfig | null;
+  readonly modelFallback: ModelConfig | null;
   readonly tirionBin: string;
   readonly tirionTimeoutSeconds: number;
   readonly github: GithubConfig | null;
@@ -87,8 +88,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         }
       : null;
 
+  const fallbackName = optional(env, "CK_MODEL_FALLBACK");
+  const fallbackKey =
+    optional(env, "CK_MODEL_FALLBACK_API_KEY") ?? (fallbackName ? vendorKey(env, fallbackName) : undefined);
+  const modelFallback: ModelConfig | null =
+    fallbackName && fallbackKey && fallbackName !== modelName
+      ? { model: fallbackName, apiKey: fallbackKey, baseUrl: optional(env, "CK_MODEL_FALLBACK_BASE_URL") }
+      : null;
+
   return {
     model,
+    modelFallback,
     tirionBin: optional(env, "TIRION_BIN") ?? "tirion",
     tirionTimeoutSeconds: Number(optional(env, "TIRION_TIMEOUT_SECONDS") ?? "420"),
     github,

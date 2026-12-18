@@ -167,6 +167,29 @@ npx tsx src/cli.ts report --shift <shiftId>
 open runs/<shiftId>/morning-report.html
 ```
 
+### Model wiring and what the free tiers actually allow
+
+`CK_MODEL` is the primary model for the three agents; `CK_MODEL_FALLBACK` is
+tried once, from the last checkpoint, when the primary answers with a rate
+limit or quota error (logged as `model.fallback`). One key serves both Omega and
+Tirion.
+
+Measured on 19 Dec 2026 with a Groq free-tier key:
+
+- **Omega's agents work.** The Scout classified the demo regression correctly
+  (`safe-repair-candidate`, with the field and the evidence), and the Repair
+  Engineer produced an instruction. Those prompts are small.
+- **Tirion's coding turn does not fit.** Groq's free tier allows 7,000-8,000
+  tokens per minute per model; Tirion's first request for this repository is
+  about 11,600 tokens, so it stops with `rate_limit_exceeded` before editing
+  anything. That is a limit of the free tier, not of the integration: the same
+  call is the one a paid tier or another provider serves.
+
+So the honest current state: classification and planning are proven live; the
+repair needs a provider whose per-minute budget fits a coding turn (Mistral, or
+a paid Groq tier). The crew blocks rather than pretending: the run ends
+`blocked` with every failed acceptance check listed.
+
 ### What it needs from you
 
 | what | why | without it |
