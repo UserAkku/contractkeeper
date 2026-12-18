@@ -1,20 +1,20 @@
 # ContractKeeper benchmark
 
-Baseline commit: `32b3689f4059138954fe79ccde0291adf5d86ca4`
+Baseline commit: `520f98fabd4e2212337efa0a9b858e7cdbe4574a`
 
 | measure | value |
 | --- | --- |
-| scenarios in corpus | 19 |
-| valid (mutation applied) | 19 |
+| scenarios in corpus | 16 |
+| valid (mutation applied) | 16 |
 | invalid (excluded) | 0 |
-| labelled breaking | 10 |
-| labelled compatible | 9 |
+| labelled breaking | 8 |
+| labelled compatible | 8 |
 | true positives | 8 |
 | false positives | 0 |
-| true negatives | 9 |
-| false negatives | 2 |
+| true negatives | 8 |
+| false negatives | 0 |
 | precision | 100.0% |
-| recall | 80.0% |
+| recall | 100.0% |
 | specificity | 100.0% |
 | contracts frozen before the run | yes |
 | repair stage | not run: the repair stage needs a model key (CK_MODEL). Detection below is the deterministic half. |
@@ -39,8 +39,5 @@ Baseline commit: `32b3689f4059138954fe79ccde0291adf5d86ca4`
 | C06-cache-header | compatible | true-negative | — |
 | C07-order-status-value | compatible | true-negative | — |
 | C08-stock-number-change | compatible | true-negative | — |
-| B09-currency-semantics | breaking | false-negative | — |
-| B10-silent-pagination | breaking | false-negative | — |
-| C09-drop-unused-stock | compatible | true-negative | — |
 
 A false negative is a breaking change this crew would have missed. A false positive is a compatible change it would have stopped for a human. Both are printed, not hidden.

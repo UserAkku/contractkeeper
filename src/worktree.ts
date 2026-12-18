@@ -51,7 +51,10 @@ function linkNodeModules(repoRoot: string, worktree: string): void {
 }
 
 export function commitAll(worktree: string, message: string): string {
-  git(worktree, ["add", "-A", "--", ".", ":(exclude)node_modules"]);
+  // node_modules is gitignored; naming it in a pathspec makes git fail on an
+  // ignored path in a clean checkout (as on a CI runner), so it is left to the
+  // ignore rules instead of being excluded explicitly.
+  git(worktree, ["add", "-A", "--", "."]);
   git(worktree, ["-c", "user.name=ContractKeeper", "-c", "user.email=contractkeeper@users.noreply.github.com", "commit", "-m", message]);
   return git(worktree, ["rev-parse", "HEAD"]);
 }
