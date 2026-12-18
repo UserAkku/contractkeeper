@@ -220,3 +220,40 @@ describe("sonar client", () => {
     expect(gate.analysedCommit).toBeNull();
   });
 });
+
+describe("repair commit capture", () => {
+  it("adopts the commit Tirion made itself instead of returning an empty patch", async () => {
+    // A fake Tirion: it edits the target file and commits, which leaves the
+    // working tree clean. That is exactly the case that produced commit "".
+    const fake = join(mkdtempSync(join(tmpdir(), "ck-tirion-")), "tirion.sh");
+    writeFileSync(
+      fake,
+      [
+        "#!/bin/sh",
+        "set -e",
+        'echo "export const priceCents = 1;" >> examples/catalog-api/data.ts',
+        'git add -A -- .',
+        'git -c user.name=fake -c user.email=fake@example.com commit -q -m "tirion repair"',
+        "exit 0"
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    const { ctx } = context({ scanner: "/bin/true", gate: okGate });
+    const tirionBin = fake;
+    (ctx.config as unknown as { tirionBin: string }).tirionBin = tirionBin;
+    const repair = join(ctx.workRoot, "t1", "repair");
+    mkdirSync(repair, { recursive: true });
+    execFileSync("git", ["-C", ctx.repoRoot, "worktree", "add", "-B", "repair-branch", repair, "HEAD"]);
+
+    const patch = (await run(createCrewTools(ctx).tirionRepair, {
+      taskId: "t1",
+      instruction: "restore priceCents",
+      attempt: 1
+    })) as { commit: string; filesChanged: string[] };
+
+    // The commit Tirion made is adopted instead of being reported as empty.
+    expect(patch.commit).toMatch(/^[0-9a-f]{40}$/);
+    const head = execFileSync("git", ["-C", repair, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    expect(patch.commit).toBe(head);
+  });
+});
