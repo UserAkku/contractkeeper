@@ -82,9 +82,12 @@ export class SonarClient {
   }
 
   async gateForAnalysis(analysisId: string, commit: string): Promise<GateResult> {
+    // SonarQube Cloud rejects analysisId combined with projectKey ("Either
+    // 'analysisId', 'projectId' or 'projectKey' must be provided"), so the gate
+    // for a specific analysis is asked for by analysisId alone.
     const { status, data } = await this.get<{
       projectStatus: { status: string; conditions?: { metricKey: string; status: string; actualValue?: string; errorThreshold?: string }[] };
-    }>("/api/qualitygates/project_status", { projectKey: this.projectKey, analysisId });
+    }>("/api/qualitygates/project_status", { analysisId });
 
     if (status >= 300 || !data?.projectStatus) {
       return { state: "UNKNOWN", analysisId, analysedCommit: commit, conditions: [], detail: `gate query failed with ${status}` };
