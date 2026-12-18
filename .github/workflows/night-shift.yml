@@ -45,10 +45,32 @@ jobs:
       - name: Tirion version
         run: tirion --version
 
+      - name: Tirion provider auth
+        env:
+          GEMINI_API_KEY: ${{ secrets.CK_MODEL_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf '%s' "$GEMINI_API_KEY" | tirion auth set google
+            tirion auth status || true
+          else
+            echo "CK_MODEL_API_KEY is not set; Tirion has no provider credential" >&2
+            exit 1
+          fi
+
+      - name: Sonar scanner
+        run: |
+          curl -fsSL -o /tmp/sonar-scanner.zip https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.2.1.4610-linux-x64.zip
+          unzip -q /tmp/sonar-scanner.zip -d "$HOME"
+          mv "$HOME/sonar-scanner-6.2.1.4610-linux-x64" "$HOME/sonar-scanner"
+          echo "$HOME/sonar-scanner/bin" >> "$GITHUB_PATH"
+
       - name: Run the shift
         env:
           CK_MODEL: ${{ vars.CK_MODEL }}
           CK_MODEL_API_KEY: ${{ secrets.CK_MODEL_API_KEY }}
+          CK_MODEL_FALLBACK: ${{ vars.CK_MODEL_FALLBACK }}
+          CK_MODEL_FALLBACK_API_KEY: ${{ secrets.CK_MODEL_FALLBACK_API_KEY }}
+          SONAR_SCANNER_CMD: ${{ github.workspace }}/../sonar-scanner/bin/sonar-scanner
           TIRION_BIN: tirion
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
           GITHUB_REPOSITORY: ${{ github.repository }}
