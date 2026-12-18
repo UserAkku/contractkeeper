@@ -1,0 +1,82 @@
+{
+  "contractVersion": "1.0.0",
+  "frozenAt": "2026-12-17T00:00:00.000Z",
+  "note": "The maintainer's released contract for the catalog API. Frozen before any evaluation run; ContractKeeper reads it and may never edit it.",
+  "endpoints": [
+    {
+      "id": "products.list",
+      "method": "GET",
+      "path": "/api/products",
+      "status": 200,
+      "schema": {
+        "type": "object",
+        "required": {
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": {
+                "id": "string",
+                "name": "string",
+                "priceCents": "number",
+                "currency": "string",
+                "stock": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "products.one",
+      "method": "GET",
+      "path": "/api/products/p-1001",
+      "status": 200,
+      "schema": {
+        "type": "object",
+        "required": {
+          "id": "string",
+          "name": "string",
+          "priceCents": "number",
+          "currency": "string",
+          "stock": "number"
+        }
+      }
+    },
+    {
+      "id": "inventory.list",
+      "method": "GET",
+      "path": "/api/inventory",
+      "status": 200,
+      "schema": {
+        "type": "object",
+        "required": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": {
+                "sku": "string",
+                "quantity": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "orders.one",
+      "method": "GET",
+      "path": "/api/orders/o-5001",
+      "status": 200,
+      "schema": {
+        "type": "object",
+        "required": {
+          "id": "string",
+          "status": "string",
+          "totalCents": "number"
+        }
+      }
+    }
+  ]
+}

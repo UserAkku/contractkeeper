@@ -1,0 +1,21 @@
+{
+  "note": "Files no repair may touch. If a patch changes one of these, the repair is rejected on scope before anything else is considered.",
+  "protected": [
+    "contracts/",
+    "src/verification/",
+    "src/tools/probes.ts",
+    "tests/acceptance.test.ts",
+    "tests/crash-recovery.test.ts",
+    "sonar-project.properties",
+    ".github/",
+    "scripts/",
+    "examples/legacy-consumer/"
+  ],
+  "repairable": [
+    "examples/catalog-api/"
+  ],
+  "limits": {
+    "maxFilesChanged": 6,
+    "maxLinesChanged": 220
+  }
+}

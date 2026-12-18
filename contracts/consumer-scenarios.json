@@ -1,0 +1,47 @@
+{
+  "note": "What the deployed consumer actually does with each response. These assertions are the acceptance bar: they encode behaviour, not just field presence.",
+  "scenarios": [
+    {
+      "id": "consumer.products.price",
+      "endpoint": "products.list",
+      "why": "The storefront renders every price as priceCents/100 with two decimals. A missing or non-numeric priceCents renders $NaN.",
+      "assertions": [
+        { "type": "status", "expect": 200 },
+        { "type": "arrayNonEmpty", "path": "products" },
+        { "type": "fieldType", "path": "products[].priceCents", "expect": "number" },
+        { "type": "fieldType", "path": "products[].currency", "expect": "string" },
+        { "type": "custom", "id": "price.formats", "path": "products[].priceCents" }
+      ]
+    },
+    {
+      "id": "consumer.product.detail",
+      "endpoint": "products.one",
+      "why": "The product page reads the same fields from the single-product endpoint.",
+      "assertions": [
+        { "type": "status", "expect": 200 },
+        { "type": "fieldType", "path": "priceCents", "expect": "number" },
+        { "type": "fieldType", "path": "name", "expect": "string" }
+      ]
+    },
+    {
+      "id": "consumer.inventory.count",
+      "endpoint": "inventory.list",
+      "why": "The warehouse screen sums quantity as a number.",
+      "assertions": [
+        { "type": "status", "expect": 200 },
+        { "type": "arrayNonEmpty", "path": "items" },
+        { "type": "fieldType", "path": "items[].quantity", "expect": "number" }
+      ]
+    },
+    {
+      "id": "consumer.order.total",
+      "endpoint": "orders.one",
+      "why": "The receipt prints totalCents as currency and status as text.",
+      "assertions": [
+        { "type": "status", "expect": 200 },
+        { "type": "fieldType", "path": "totalCents", "expect": "number" },
+        { "type": "fieldType", "path": "status", "expect": "string" }
+      ]
+    }
+  ]
+}

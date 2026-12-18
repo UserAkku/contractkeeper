@@ -1,0 +1,28 @@
+{
+  "name": "contractkeeper",
+  "version": "0.1.0",
+  "description": "An Omega crew that keeps a backend's published API contract honest overnight: find the regression, repair it with Tirion, verify independently, gate on SonarQube, open one evidence-carrying PR.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "ck": "tsx src/cli.ts",
+    "doctor": "tsx src/cli.ts doctor",
+    "api": "tsx examples/catalog-api/server.ts",
+    "consumer": "tsx examples/legacy-consumer/consumer.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^2.1.8",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

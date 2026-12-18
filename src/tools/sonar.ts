@@ -1,0 +1,143 @@
+/**
+ * SonarQube Cloud gate reader.
+ *
+ * The gate is tied to an analysis whose revision is the repaired commit. If no
+ * analysis exists for that exact commit, the answer is NONE and the repair is
+ * not verified. An old green result is never reused for a new patch.
+ */
+export interface SonarOptions {
+  readonly host: string;
+  readonly token: string;
+  readonly projectKey: string;
+  readonly fetchImpl?: typeof fetch;
+}
+
+export interface AnalysisRef {
+  readonly key: string;
+  readonly revision: string | null;
+  readonly date: string | null;
+}
+
+export interface GateCondition {
+  readonly metric: string;
+  readonly status: string;
+  readonly actualValue: string | null;
+  readonly errorThreshold: string | null;
+}
+
+export type GateState = "OK" | "ERROR" | "NONE" | "UNKNOWN";
+
+export interface GateResult {
+  readonly state: GateState;
+  readonly analysisId: string | null;
+  readonly analysedCommit: string | null;
+  readonly conditions: readonly GateCondition[];
+  readonly detail: string;
+}
+
+export class SonarClient {
+  private readonly host: string;
+  private readonly token: string;
+  private readonly projectKey: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(options: SonarOptions) {
+    this.host = options.host.replace(/\/+$/, "");
+    this.token = options.token;
+    this.projectKey = options.projectKey;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  private async get<T>(path: string, params: Record<string, string>): Promise<{ status: number; data: T | null }> {
+    const url = new URL(`${this.host}${path}`);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    const response = await this.fetchImpl(url.toString(), {
+      headers: { authorization: `Basic ${Buffer.from(`${this.token}:`).toString("base64")}`, accept: "application/json" }
+    });
+    const text = await response.text();
+    let data: T | null = null;
+    if (text !== "") {
+      try {
+        data = JSON.parse(text) as T;
+      } catch {
+        data = null;
+      }
+    }
+    return { status: response.status, data };
+  }
+
+  /** Newest analyses first, looking for the one whose revision is this commit. */
+  async findAnalysisForCommit(commit: string): Promise<AnalysisRef | null> {
+    const { status, data } = await this.get<{ analyses: { key: string; revision?: string; date?: string }[] }>(
+      "/api/project_analyses/search",
+      { project: this.projectKey, ps: "20" }
+    );
+    if (status >= 300 || !data) return null;
+    for (const analysis of data.analyses) {
+      if (analysis.revision === commit) {
+        return { key: analysis.key, revision: analysis.revision ?? null, date: analysis.date ?? null };
+      }
+    }
+    return null;
+  }
+
+  async gateForAnalysis(analysisId: string, commit: string): Promise<GateResult> {
+    const { status, data } = await this.get<{
+      projectStatus: { status: string; conditions?: { metricKey: string; status: string; actualValue?: string; errorThreshold?: string }[] };
+    }>("/api/qualitygates/project_status", { projectKey: this.projectKey, analysisId });
+
+    if (status >= 300 || !data?.projectStatus) {
+      return { state: "UNKNOWN", analysisId, analysedCommit: commit, conditions: [], detail: `gate query failed with ${status}` };
+    }
+    const raw = data.projectStatus;
+    const conditions: GateCondition[] = (raw.conditions ?? []).map((condition) => ({
+      metric: condition.metricKey,
+      status: condition.status,
+      actualValue: condition.actualValue ?? null,
+      errorThreshold: condition.errorThreshold ?? null
+    }));
+    const state: GateState = raw.status === "OK" ? "OK" : raw.status === "ERROR" ? "ERROR" : "NONE";
+    return {
+      state,
+      analysisId,
+      analysedCommit: commit,
+      conditions,
+      detail: state === "OK" ? "all conditions passed" : conditions.filter((c) => c.status === "ERROR").map((c) => c.metric).join(", ") || `status ${raw.status}`
+    };
+  }
+
+  /** One attempt: is there a passing gate for exactly this commit? */
+  async gateForCommit(commit: string): Promise<GateResult> {
+    const analysis = await this.findAnalysisForCommit(commit);
+    if (!analysis) {
+      return { state: "NONE", analysisId: null, analysedCommit: null, conditions: [], detail: `no analysis found for ${commit.slice(0, 12)}` };
+    }
+    return this.gateForAnalysis(analysis.key, commit);
+  }
+
+  /**
+   * Poll until an analysis for this commit reaches a terminal gate state.
+   * A timeout is a failure, not a pass: state NONE means "cannot prove".
+   */
+  async waitForGate(
+    commit: string,
+    options: { timeoutMs: number; intervalMs?: number; onPoll?: (result: GateResult, attempt: number) => void }
+  ): Promise<GateResult> {
+    const interval = options.intervalMs ?? 15000;
+    const deadline = Date.now() + options.timeoutMs;
+    let attempt = 0;
+    let last: GateResult = { state: "NONE", analysisId: null, analysedCommit: null, conditions: [], detail: "not started" };
+    while (Date.now() < deadline) {
+      attempt += 1;
+      last = await this.gateForCommit(commit);
+      options.onPoll?.(last, attempt);
+      if (last.state === "OK" || last.state === "ERROR") return last;
+      await new Promise((resolve) => setTimeout(resolve, interval));
+    }
+    return {
+      ...last,
+      state: last.state === "UNKNOWN" ? "UNKNOWN" : "NONE",
+      detail: `${last.detail}; gave up after ${attempt} attempt(s)`
+    };
+  }
+}

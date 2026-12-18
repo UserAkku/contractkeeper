@@ -1,0 +1,518 @@
+/**
+ * The deterministic tools the workflow nodes call.
+ *
+ * Everything that can be done by ordinary code is done by ordinary code: probes,
+ * tests, the gate, the diff check, the PR. The model is only asked the three
+ * questions a model is actually needed for (classify, instruct, audit).
+ */
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { tool as omegaTool, type ToolDefinition } from "@future-agi/omega-core";
+import type { Config } from "../config.js";
+import type { Store } from "../state/store.js";
+import type { ShiftLog } from "../log/jsonl.js";
+import { EvidenceBundle } from "../verification/evidence.js";
+import { evaluateAcceptance, type AcceptanceInput } from "../verification/acceptance.js";
+import { evaluateGitDiff, loadPolicy } from "../verification/diff-policy.js";
+import { loadContract, loadScenarios, runProbes, startApiFrom, hashFile, type ProbeRun } from "../tools/probes.js";
+import { runTirion } from "../tools/tirion.js";
+import { publishPullRequest, deterministicBranch } from "../publish/publisher.js";
+import type { GithubClient } from "../tools/github.js";
+import type { SonarClient } from "../tools/sonar.js";
+import { ensureBranchWorktree, ensureDetachedWorktree, commitAll, pushBranch } from "../worktree.js";
+
+/**
+ * Omega types a tool's result as JsonValue. These tools return plain JSON
+ * objects assembled from typed pieces, so the boundary cast lives here instead
+ * of at every return statement.
+ */
+type LooseToolInput = Record<string, string>;
+const tool = omegaTool as unknown as (definition: {
+  name: string;
+  description: string;
+  inputSchema: LooseToolInput;
+  execute: (input: any) => unknown;
+}) => ToolDefinition;
+
+export interface CrewContext {
+  readonly config: Config;
+  readonly store: Store;
+  readonly log: ShiftLog;
+  readonly repoRoot: string;
+  readonly contractDir: string;
+  readonly workRoot: string;
+  readonly github: GithubClient | null;
+  readonly sonar: SonarClient | null;
+}
+
+export function parseJsonAnswer(content: unknown): Record<string, unknown> | null {
+  if (typeof content !== "string") {
+    if (content && typeof content === "object") return content as Record<string, unknown>;
+    return null;
+  }
+  const trimmed = content.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function run(command: string, args: readonly string[], cwd: string, timeoutMs = 600000): Promise<{ code: number | null; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    let output = "";
+    const cap = 200_000;
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (output.length < cap) output += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (output.length < cap) output += chunk.toString();
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ code, output });
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ code: null, output: error.message });
+    });
+  });
+}
+
+function requireTask(ctx: CrewContext, taskId: string) {
+  const task = ctx.store.getTask(taskId);
+  if (!task) throw new Error(`unknown task ${taskId}`);
+  return task;
+}
+
+function evidence(ctx: CrewContext, taskId: string): EvidenceBundle {
+  return new EvidenceBundle(join(ctx.workRoot, "evidence"), ctx.store, taskId);
+}
+
+export function createCrewTools(ctx: CrewContext) {
+  const probeCandidate = tool({
+    name: "probe_candidate",
+    description: "Boot the candidate commit in an isolated worktree and run the frozen consumer scenarios against it over HTTP.",
+    inputSchema: { taskId: "string" },
+    execute: async ({ taskId }: { taskId: string }) => {
+      const task = requireTask(ctx, taskId);
+      const startedAt = Date.now();
+      ctx.store.updateTask(taskId, { status: "probing" });
+      const worktree = join(ctx.workRoot, taskId, "candidate");
+      ensureDetachedWorktree(ctx.repoRoot, worktree, task.candidateCommit);
+      const contract = loadContract(ctx.contractDir);
+      const scenarios = loadScenarios(ctx.contractDir);
+      const api = await startApiFrom(worktree);
+      try {
+        const run = await runProbes(api.baseUrl, contract, scenarios);
+        const ref = evidence(ctx, taskId).write("probe_before", { ...run, commit: task.candidateCommit });
+        ctx.store.recordStep(taskId, "probe_candidate", "succeeded", `${run.failing.length} failing`);
+        ctx.log.write({
+          event: "probe.candidate",
+          taskId,
+          candidateCommit: task.candidateCommit,
+          failing: run.failing,
+          scenarioCount: run.results.length,
+          durationMs: Date.now() - startedAt,
+          evidenceRef: ref.id
+        });
+        return {
+          ok: run.ok,
+          failing: run.failing,
+          scenarioCount: run.results.length,
+          results: run.results.map((r) => ({
+            scenarioId: r.scenarioId,
+            endpoint: r.endpoint,
+            ok: r.ok,
+            status: r.status,
+            failedAssertions: r.assertions.filter((a) => !a.ok).map((a) => `${a.assertion}: ${a.detail}`),
+            observed: r.observed
+          })),
+          evidenceRef: ref.id
+        };
+      } finally {
+        await api.stop();
+      }
+    }
+  });
+
+  const parseScout = tool({
+    name: "parse_scout",
+    description: "Parse the Scout's JSON answer, record it as evidence, and return the fields the workflow branches on.",
+    inputSchema: { taskId: "string", content: "string" },
+    execute: ({ taskId, content }: { taskId: string; content: string }) => {
+      const parsed = parseJsonAnswer(content) ?? {
+        classification: "insufficient-evidence",
+        rationale: "the Scout did not return JSON",
+        endpoint: null,
+        expectedField: null,
+        observedField: null,
+        evidenceId: null
+      };
+      evidence(ctx, taskId).write("scout", parsed);
+      if (typeof parsed.classification === "string") {
+        ctx.store.updateTask(taskId, { classification: parsed.classification });
+      }
+      ctx.log.write({ event: "agent.scout", taskId, classification: parsed.classification, rationale: parsed.rationale });
+      return parsed;
+    }
+  });
+
+  const parseEngineer = tool({
+    name: "parse_engineer",
+    description: "Parse the Repair Engineer's JSON answer into the instruction Tirion will follow.",
+    inputSchema: { content: "string" },
+    execute: ({ content }: { content: string }) => {
+      const parsed = parseJsonAnswer(content) ?? { possible: false, instruction: "", files: [], restores: "", keeps: "", risk: "unparseable answer" };
+      return parsed;
+    }
+  });
+
+  const parseAuditor = tool({
+    name: "parse_auditor",
+    description: "Parse the Auditor's JSON answer, record it as evidence, and return the verdict.",
+    inputSchema: { taskId: "string", content: "string" },
+    execute: ({ taskId, content }: { taskId: string; content: string }) => {
+      const parsed = parseJsonAnswer(content);
+      const verdict =
+        parsed && typeof parsed.verdict === "string"
+          ? parsed
+          : { verdict: "BLOCKED", objections: ["the Auditor did not return a verdict"], checked: [], confidence: "low", note: "auditor output unparseable" };
+      evidence(ctx, taskId).write("auditor", verdict);
+      ctx.log.write({ event: "agent.auditor", taskId, verdict: verdict.verdict, objections: verdict.objections });
+      return verdict;
+    }
+  });
+
+  const tirionRepair = tool({
+    name: "tirion_repair",
+    description: "Hand the Repair Engineer's instruction to Tirion in an isolated worktree, then capture the patch it produced.",
+    inputSchema: { taskId: "string", instruction: "string", restores: "string", keeps: "string" },
+    execute: async ({ taskId, instruction, restores, keeps }: { taskId: string; instruction: string; restores: string; keeps: string }) => {
+      const task = requireTask(ctx, taskId);
+      const previous = ctx.store.getSteps(taskId).filter((step) => step.step.startsWith("tirion_repair_")).length;
+      const attempt = previous + 1;
+      const priorAudit = evidence(ctx, taskId).read<{ objections?: string[] }>("auditor");
+      const startedAt = Date.now();
+      ctx.store.updateTask(taskId, { status: "repairing", attempt: Number(attempt) });
+      const branch = deterministicBranch(taskId);
+      const worktree = join(ctx.workRoot, taskId, "repair");
+      ensureBranchWorktree(ctx.repoRoot, worktree, branch, task.candidateCommit);
+
+      const schemaPath = join(worktree, ".ck-repair-schema.json");
+      writeFileSync(
+        schemaPath,
+        JSON.stringify({
+          type: "object",
+          required: ["summary", "filesChanged"],
+          properties: { summary: { type: "string" }, filesChanged: { type: "array", items: { type: "string" } } }
+        })
+      );
+      const resultFile = join(ctx.workRoot, taskId, `tirion-attempt-${attempt}.json`);
+
+      const prompt = [
+        instruction,
+        priorAudit && attempt > 1
+          ? `\nA previous attempt was rejected by the auditor. Its objections, which this attempt must answer:\n- ${(priorAudit.objections ?? []).join("\n- ")}`
+          : "",
+        "",
+        "Constraints, non-negotiable:",
+        "- Only edit files under examples/catalog-api/.",
+        "- Keep the new behaviour working while restoring the released contract.",
+        `- Restore: ${restores}`,
+        `- Must keep working: ${keeps}`,
+        "- Run the existing test suite before you finish.",
+        "- Do not edit contracts/, src/, tests/, .github/ or sonar-project.properties."
+      ].join("\n");
+
+      const run = await runTirion({
+        bin: ctx.config.tirionBin,
+        cwd: worktree,
+        prompt,
+        timeoutSeconds: ctx.config.tirionTimeoutSeconds,
+        resultFile,
+        outputSchemaPath: schemaPath,
+        sessionId: `ck-${taskId.replace(/[^a-zA-Z0-9._-]/g, "-")}-a${attempt}`,
+        permissionMode: "fail-on-ask",
+        access: "workspace",
+        onStart: (pid, argv) => {
+          ctx.log.write({ event: "tirion.started", taskId, attempt, pid, argv: argv.slice(0, 3).concat(["..."]) });
+        }
+      });
+
+      const patchHash = createHash("sha256").update(run.diff).digest("hex");
+      let commit = "";
+      if (run.diff.trim() !== "") {
+        commit = commitAll(worktree, `contractkeeper: repair ${taskId} (attempt ${attempt})\n\n${instruction.slice(0, 400)}`);
+      }
+
+      const ref = evidence(ctx, taskId).write("patch", {
+        attempt,
+        commit,
+        patchHash,
+        filesChanged: run.filesChanged,
+        diff: run.diff,
+        tirion: {
+          ok: run.ok,
+          exitCode: run.exitCode,
+          timedOut: run.timedOut,
+          durationMs: run.durationMs,
+          sessionId: run.sessionId,
+          stderrTail: run.stderr.slice(-4000)
+        }
+      });
+
+      ctx.store.recordStep(taskId, `tirion_repair_${attempt}`, run.ok && commit !== "" ? "succeeded" : "failed", run.ok ? commit : run.stderr.slice(-400));
+      if (commit !== "") ctx.store.updateTask(taskId, { patchHash });
+      ctx.log.write({
+        event: "tirion.finished",
+        taskId,
+        attempt,
+        ok: run.ok,
+        exitCode: run.exitCode,
+        timedOut: run.timedOut,
+        sessionId: run.sessionId,
+        durationMs: Date.now() - startedAt,
+        filesChanged: run.filesChanged,
+        patchHash,
+        commit,
+        evidenceRef: ref.id
+      });
+
+      return {
+        ok: run.ok && commit !== "",
+        commit,
+        patchHash,
+        filesChanged: run.filesChanged,
+        diff: run.diff.slice(0, 12000),
+        sessionId: run.sessionId,
+        evidenceRef: ref.id,
+        failure: run.ok ? null : run.stderr.slice(-1200)
+      };
+    }
+  });
+
+  const runRegression = tool({
+    name: "run_regression",
+    description: "Run the existing test suite and the consumer probes against the repaired build.",
+    inputSchema: { taskId: "string" },
+    execute: async ({ taskId }: { taskId: string }) => {
+      const task = requireTask(ctx, taskId);
+      const startedAt = Date.now();
+      ctx.store.updateTask(taskId, { status: "verifying" });
+      const worktree = join(ctx.workRoot, taskId, "repair");
+      const tests = await run("npx", ["vitest", "run", "--reporter=dot"], worktree, 600000);
+      const contract = loadContract(ctx.contractDir);
+      const scenarios = loadScenarios(ctx.contractDir);
+      const api = await startApiFrom(worktree);
+      let probes;
+      try {
+        probes = await runProbes(api.baseUrl, contract, scenarios);
+      } finally {
+        await api.stop();
+      }
+      const ref = evidence(ctx, taskId).write("regression", {
+        testsExitCode: tests.code,
+        testsOutputTail: tests.output.slice(-6000),
+        probes,
+        commit: task.patchHash
+      });
+      ctx.store.recordStep(taskId, "run_regression", tests.code === 0 ? "succeeded" : "failed", `tests exit ${tests.code}, probes ${probes.ok ? "ok" : "failing"}`);
+      ctx.log.write({
+        event: "verification.regression",
+        taskId,
+        testsExitCode: tests.code,
+        probesOk: probes.ok,
+        failing: probes.failing,
+        durationMs: Date.now() - startedAt,
+        evidenceRef: ref.id
+      });
+      return { testsExitCode: tests.code, probesOk: probes.ok, failing: probes.failing, evidenceRef: ref.id };
+    }
+  });
+
+  const sonarGate = tool({
+    name: "sonar_gate",
+    description: "Read the SonarQube quality gate for the repaired commit. Fails closed when there is no analysis for that commit.",
+    inputSchema: { taskId: "string", commit: "string" },
+    execute: async ({ taskId, commit }: { taskId: string; commit: string }) => {
+      const startedAt = Date.now();
+      if (!ctx.sonar) {
+        const result = { state: "NONE" as const, analysisId: null, analysedCommit: null, conditions: [], detail: "SonarQube is not configured" };
+        evidence(ctx, taskId).write("sonar", result);
+        ctx.log.write({ event: "verification.sonar", taskId, state: "NONE", detail: result.detail });
+        return result;
+      }
+      const gate = await ctx.sonar.waitForGate(commit, {
+        timeoutMs: (ctx.config.sonar?.gateTimeoutSeconds ?? 600) * 1000,
+        intervalMs: 15000,
+        onPoll: (poll, attempt) => {
+          ctx.log.write({ event: "sonar.poll", taskId, attempt, state: poll.state, detail: poll.detail });
+        }
+      });
+      evidence(ctx, taskId).write("sonar", gate);
+      ctx.store.updateTask(taskId, { sonarAnalysis: gate.analysisId });
+      ctx.log.write({ event: "verification.sonar", taskId, state: gate.state, analysisId: gate.analysisId, detail: gate.detail, durationMs: Date.now() - startedAt });
+      return gate;
+    }
+  });
+
+  const acceptance = tool({
+    name: "acceptance",
+    description: "Apply the seven-condition acceptance policy to the stored evidence and return the decision.",
+    inputSchema: { taskId: "string" },
+    execute: ({ taskId }: { taskId: string }) => {
+      const task = requireTask(ctx, taskId);
+      const bundle = evidence(ctx, taskId);
+      const before = bundle.read<{ failing: string[]; commit: string }>("probe_before");
+      const after = bundle.read<{ ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string }>("probe_after");
+      const regression = bundle.read<{ testsExitCode: number; probes: { ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string } }>("regression");
+      const sonar = bundle.read<{ state: "OK" | "ERROR" | "NONE" | "UNKNOWN"; analysedCommit: string | null; analysisId: string | null; detail: string }>("sonar");
+      const patch = bundle.read<{ commit: string }>("patch");
+      const auditor = bundle.read<{ verdict: "VERIFIED" | "RETRY" | "BLOCKED" | "NEEDS_HUMAN" }>("auditor");
+
+      const worktree = join(ctx.workRoot, taskId, "repair");
+      const diff = existsSync(worktree)
+        ? evaluateGitDiff(loadPolicy(ctx.contractDir), worktree, task.candidateCommit, patch?.commit ?? "HEAD")
+        : null;
+
+      const contractPath = join(ctx.contractDir, "released-contract.json");
+      const scenariosPath = join(ctx.contractDir, "consumer-scenarios.json");
+      const frozen = readFileSync(join(ctx.contractDir, "FROZEN.sha256"), "utf8").trim();
+      const frozenScenarios = existsSync(join(ctx.contractDir, "FROZEN-SCENARIOS.sha256"))
+        ? readFileSync(join(ctx.contractDir, "FROZEN-SCENARIOS.sha256"), "utf8").trim()
+        : "";
+
+      const probesAfter = (regression?.probes ?? after ?? null) as ProbeRun | null;
+
+      const input: AcceptanceInput = {
+        reproduction: before ? { failingScenarioIds: before.failing, probeRunId: "probe_before", candidateCommit: before.commit } : null,
+        contract: {
+          frozenHash: frozen,
+          currentHash: hashFile(contractPath),
+          scenariosHash: hashFile(scenariosPath),
+          scenariosFrozenHash: frozenScenarios
+        },
+        probesAfter,
+        regression: regression ? { command: "npx vitest run", exitCode: regression.testsExitCode, evidenceRef: "regression" } : null,
+        diff,
+        sonar: sonar
+          ? { state: sonar.state, analysedCommit: sonar.analysedCommit, expectedCommit: patch?.commit ?? "", analysisId: sonar.analysisId, detail: sonar.detail }
+          : null,
+        auditorVerdict: auditor?.verdict ?? null,
+        evidenceRefs: bundle.refs().map((ref) => ref.id)
+      };
+
+      const result = evaluateAcceptance(input);
+      const ref = bundle.write("acceptance", { ...result, input });
+      ctx.store.recordStep(taskId, "acceptance", result.verified ? "succeeded" : "failed", result.blockedReason ?? "verified");
+      ctx.log.write({ event: "verification.acceptance", taskId, verified: result.verified, retryable: result.retryable, blockedReason: result.blockedReason, evidenceRef: ref.id });
+      return { verified: result.verified, retryable: result.retryable, blockedReason: result.blockedReason, checks: result.checks };
+    }
+  });
+
+  const composePr = tool({
+    name: "compose_pr",
+    description: "Build the pull request title and body from stored evidence. Facts only, no model.",
+    inputSchema: { taskId: "string" },
+    execute: ({ taskId }: { taskId: string }) => {
+      const task = requireTask(ctx, taskId);
+      const bundle = evidence(ctx, taskId);
+      const scout = bundle.read<Record<string, unknown>>("scout") ?? {};
+      const patch = bundle.read<{ commit: string; filesChanged: string[] }>("patch") ?? { commit: "", filesChanged: [] };
+      const acceptance = bundle.read<{ checks: { id: string; title: string; ok: boolean; detail: string }[] }>("acceptance");
+      const sonar = bundle.read<{ analysisId: string | null; state: string }>("sonar");
+      const sonarUrl =
+        ctx.config.sonar && sonar?.analysisId
+          ? `${ctx.config.sonar.host}/dashboard?id=${encodeURIComponent(ctx.config.sonar.projectKey)}`
+          : null;
+      const body = buildPullRequestBody({
+        taskId,
+        scout,
+        repair: { instruction: patch.filesChanged.join(", "), restores: String(scout.expectedField ?? "") },
+        acceptance: { checks: acceptance?.checks ?? [] },
+        evidenceRefs: bundle.refs().map((ref) => `${ref.kind} (${ref.sha256.slice(0, 12)})`),
+        sonarUrl,
+        shiftId: task.shiftId
+      });
+      const title = `ContractKeeper: restore ${String(scout.expectedField ?? "the released contract")} on ${String(scout.endpoint ?? "the API")}`;
+      return { title, body, sonarUrl, commit: patch.commit };
+    }
+  });
+
+  const publish = tool({
+    name: "publish_pr",
+    description: "Push the repaired branch and open exactly one pull request, reconciling with GitHub if a previous attempt already created it.",
+    inputSchema: { taskId: "string", title: "string", body: "string" },
+    execute: async ({ taskId, title, body }: { taskId: string; title: string; body: string }) => {
+      const task = requireTask(ctx, taskId);
+      const branch = deterministicBranch(taskId);
+      const worktree = join(ctx.workRoot, taskId, "repair");
+      const patch = evidence(ctx, taskId).read<{ commit: string }>("patch");
+      if (!ctx.github) {
+        ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "GitHub is not configured" });
+        ctx.log.write({ event: "publish.skipped", taskId, reason: "github_not_configured" });
+        return { published: false, reason: "GitHub is not configured: set GITHUB_TOKEN and GITHUB_REPOSITORY" };
+      }
+      ctx.store.updateTask(taskId, { status: "publishing", branch });
+      try {
+        pushBranch(worktree, branch);
+        ctx.log.write({ event: "publish.pushed", taskId, branch, headSha: patch?.commit });
+      } catch (error) {
+        ctx.log.write({ event: "publish.push_failed", taskId, branch, error: error instanceof Error ? error.message : String(error) });
+        ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "push failed" });
+        return { published: false, reason: `push failed: ${error instanceof Error ? error.message : String(error)}` };
+      }
+      const outcome = await publishPullRequest(
+        { store: ctx.store, github: ctx.github, log: ctx.log, crashAfterCreate: ctx.config.faultAfterPrCreate },
+        { taskId, branch, headSha: patch?.commit ?? "", title, body, base: ctx.config.github?.baseBranch ?? "main" }
+      );
+      ctx.store.updateTask(taskId, { status: "verified", prNumber: outcome.prNumber });
+      return { published: true, prNumber: outcome.prNumber, htmlUrl: outcome.htmlUrl, adopted: outcome.adopted, reconciled: outcome.reconciled };
+    }
+  });
+
+  return { probeCandidate, parseScout, parseEngineer, parseAuditor, tirionRepair, runRegression, sonarGate, acceptance, composePr, publish };
+}
+
+export function buildPullRequestBody(input: {
+  taskId: string;
+  scout: Record<string, unknown>;
+  repair: Record<string, unknown>;
+  acceptance: { checks: readonly { id: string; title: string; ok: boolean; detail: string }[] };
+  evidenceRefs: readonly string[];
+  sonarUrl: string | null;
+  shiftId: string;
+}): string {
+  const checks = input.acceptance.checks
+    .map((check) => `- ${check.ok ? "PASS" : "FAIL"} **${check.title}** — ${check.detail}`)
+    .join("\n");
+  return [
+    "## What broke",
+    `The consumer contract for \`${String(input.scout.endpoint ?? "unknown")}\` failed on the candidate commit.`,
+    `Scout classification: **${String(input.scout.classification ?? "unknown")}** — ${String(input.scout.rationale ?? "")}`,
+    "",
+    "## The repair",
+    String(input.repair.restores ?? ""),
+    "",
+    `Instruction given to Tirion: ${String(input.repair.instruction ?? "")}`,
+    "",
+    "## Evidence",
+    checks,
+    "",
+    `SonarQube: ${input.sonarUrl ?? "not configured"}`,
+    "",
+    `Evidence bundle: ${input.evidenceRefs.join(", ")}`,
+    "",
+    `Shift: ${input.shiftId} · Task: ${input.taskId}`,
+    "",
+    "_Opened by ContractKeeper. No automatic merge: a human decides._"
+  ].join("\n");
+}

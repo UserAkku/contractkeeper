@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.db
+*.db-wal
+*.db-shm
+runs/*
+!runs/README.md
+.omega/
+.ck-work/
+tmp/

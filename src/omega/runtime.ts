@@ -1,0 +1,169 @@
+/**
+ * Wiring: one Omega app, one runner, one durable checkpoint hook.
+ *
+ * The model provider is OpenAI-compatible chat completions, which covers every
+ * vendor Tirion and Omega both support for this job (Mistral, OpenAI,
+ * OpenRouter, Groq, DeepSeek, Together, Fireworks, Cerebras, xAI). One key
+ * serves both tools.
+ */
+import { AgentWorkflowRunner, chatCompletionsModel, createOmega, type AgentWorkflowRunOutput } from "@future-agi/omega-core";
+import type { Config, ModelConfig } from "../config.js";
+import { requireModel } from "../config.js";
+import type { Store } from "../state/store.js";
+import type { ShiftLog } from "../log/jsonl.js";
+import { defineCrew } from "./agents.js";
+import { createCrewTools, type CrewContext } from "./crew-tools.js";
+import { buildWorkflow } from "./workflow.js";
+import { GithubClient } from "../tools/github.js";
+import { SonarClient } from "../tools/sonar.js";
+
+const BASE_URLS: Record<string, string> = {
+  openai: "https://api.openai.com/v1",
+  mistral: "https://api.mistral.ai/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  groq: "https://api.groq.com/openai/v1",
+  deepseek: "https://api.deepseek.com/v1",
+  together: "https://api.together.xyz/v1",
+  fireworks: "https://api.fireworks.ai/inference/v1",
+  cerebras: "https://api.cerebras.ai/v1",
+  xai: "https://api.x.ai/v1"
+};
+
+export function resolveBaseUrl(model: ModelConfig): string {
+  if (model.baseUrl) return model.baseUrl;
+  const vendor = model.model.split(":")[0]?.toLowerCase() ?? "";
+  const base = BASE_URLS[vendor];
+  if (!base) {
+    throw new Error(
+      `No default API base URL for vendor "${vendor}". Set CK_MODEL_BASE_URL to an OpenAI-compatible endpoint.`
+    );
+  }
+  return base;
+}
+
+export interface CrewRuntimeOptions {
+  readonly config: Config;
+  readonly store: Store;
+  readonly log: ShiftLog;
+  readonly repoRoot: string;
+  readonly contractDir: string;
+  readonly workRoot: string;
+}
+
+export interface CrewRuntime {
+  readonly runner: AgentWorkflowRunner;
+  readonly ctx: CrewContext;
+  readonly workflow: ReturnType<typeof buildWorkflow>;
+  readonly modelLabel: string;
+}
+
+export function createCrewRuntime(options: CrewRuntimeOptions): CrewRuntime {
+  const { config, store, log } = options;
+
+  const github = config.github ? new GithubClient({ token: config.github.token, repository: config.github.repository }) : null;
+  const sonar = config.sonar
+    ? new SonarClient({ host: config.sonar.host, token: config.sonar.token, projectKey: config.sonar.projectKey })
+    : null;
+
+  const ctx: CrewContext = {
+    config,
+    store,
+    log,
+    repoRoot: options.repoRoot,
+    contractDir: options.contractDir,
+    workRoot: options.workRoot,
+    github,
+    sonar
+  };
+
+  const tools = createCrewTools(ctx);
+  const toolList = Object.values(tools);
+
+  let modelLabel = "echo";
+  let providers: ReturnType<typeof chatCompletionsModel>[] = [];
+  if (config.model) {
+    const model = requireModel(config);
+    const vendor = model.model.split(":")[0] ?? "openai";
+    const name = model.model.split(":").slice(1).join(":") || model.model;
+    const provider = chatCompletionsModel({
+      id: `${vendor}:${name}`,
+      baseUrl: resolveBaseUrl(model),
+      apiKey: model.apiKey,
+      model: name
+    });
+    providers = [provider];
+    modelLabel = `${vendor}:${name}`;
+  }
+
+  const crew = defineCrew(modelLabel);
+  const app = createOmega({
+    providers,
+    agents: [crew.scout, crew.engineer, crew.auditor],
+    tools: toolList
+  });
+
+  const workflow = buildWorkflow();
+  const runner = new AgentWorkflowRunner({
+    runtime: app.runtime,
+    agents: [crew.scout.spec, crew.engineer.spec, crew.auditor.spec],
+    maxSupersteps: 60,
+    onCheckpoint: (checkpoint, context) => {
+      store.saveCheckpoint(`ck-${context.workflowId}`, checkpoint as unknown as { id: string; superstep: number; phase: string });
+      log.write({
+        event: "workflow.checkpointed",
+        workflowId: context.workflowId,
+        checkpointId: checkpoint.id,
+        superstep: checkpoint.superstep,
+        phase: checkpoint.phase,
+        completedNodes: checkpoint.completedNodeIds,
+        nextNodes: checkpoint.nextNodeIds
+      });
+    },
+    onEvent: (event) => {
+      if (event.kind === "workflow.step.started") {
+        log.write({ event: "workflow.step.started", nodeId: event.nodeId, nodeKind: event.nodeKind, superstep: event.superstep, attempt: event.attempt });
+      } else if (event.kind === "workflow.step.finished") {
+        log.write({
+          event: "workflow.step.finished",
+          nodeId: event.nodeId,
+          nodeKind: event.nodeKind,
+          superstep: event.superstep,
+          attempt: event.attempt,
+          status: event.step?.status,
+          durationMs: event.step ? Date.parse(event.step.endedAt) - Date.parse(event.step.startedAt) : undefined,
+          attempts: event.step?.attempts
+        });
+      } else if (event.kind === "workflow.step.failed") {
+        log.write({ event: "workflow.step.failed", nodeId: event.nodeId, error: event.error, superstep: event.superstep });
+      } else if (event.kind === "workflow.started") {
+        log.write({ event: "workflow.started", workflowId: event.workflowId, workflowRunId: event.workflowRunId });
+      }
+    }
+  });
+
+  return { runner, ctx, workflow, modelLabel };
+}
+
+/**
+ * Run one task, resuming from its last checkpoint when one exists.
+ *
+ * This is the resume path a judge can watch: the second process skips every
+ * completed node and starts at the first one that did not finish.
+ */
+export async function runTaskWorkflow(
+  runtime: CrewRuntime,
+  store: Store,
+  taskId: string
+): Promise<{ output: AgentWorkflowRunOutput; resumed: boolean; checkpointId: string | null }> {
+  const workflow = buildWorkflow();
+  const runKey = `ck-${workflow.id}`;
+  const latest = store.latestCheckpoint(runKey);
+  const input = { input: { taskId } };
+  if (latest) {
+    const checkpoint = JSON.parse(latest.payload) as Parameters<AgentWorkflowRunner["resume"]>[2]["checkpoint"];
+    const output = await runtime.runner.resume(workflow, input, { checkpoint });
+    return { output, resumed: true, checkpointId: latest.checkpointId };
+  }
+  const output = await runtime.runner.run(workflow, input);
+  return { output, resumed: false, checkpointId: null };
+}
