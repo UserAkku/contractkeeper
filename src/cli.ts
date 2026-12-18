@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { loadConfig, requireGithub } from "./config.js";
 import { Store } from "./state/store.js";
 import { ShiftLog, verifyChain } from "./log/jsonl.js";
@@ -169,18 +169,22 @@ async function crashTest(): Promise<void> {
   store.startShift("crash-test");
   store.createTask({ id: taskId, shiftId: "crash-test", repo: "UserAkku/contractkeeper", baseCommit: "base", candidateCommit: "candidate", contractHash: "hash" });
 
-  const child = (fault: boolean): number => {
-    const result = spawnSync(
-      process.execPath,
-      ["--import", "tsx", join(ROOT, "src", "cli.ts"), "crash-test-publish", "--db", dbPath, "--api", stub.url, "--task", taskId, "--shift", "crash-test"],
-      { cwd: ROOT, env: { ...process.env, CK_FAULT_AFTER_PR_CREATE: fault ? "1" : "0", CK_DB: dbPath }, encoding: "utf8" }
-    );
-    return result.status ?? -1;
-  };
+  // The stub GitHub server lives in this process, so the child has to run
+  // asynchronously: spawnSync would block the event loop that answers the
+  // child's HTTP calls and the test would deadlock.
+  const child = (fault: boolean): Promise<number> =>
+    new Promise((resolve) => {
+      const proc = spawn(
+        process.execPath,
+        ["--import", "tsx", join(ROOT, "src", "cli.ts"), "crash-test-publish", "--db", dbPath, "--api", stub.url, "--task", taskId, "--shift", "crash-test"],
+        { cwd: ROOT, env: { ...process.env, CK_FAULT_AFTER_PR_CREATE: fault ? "1" : "0", CK_DB: dbPath }, stdio: "ignore" }
+      );
+      proc.on("exit", (code, signal) => resolve(signal === "SIGKILL" ? 137 : code ?? -1));
+    });
 
-  const firstExit = child(true);
+  const firstExit = await child(true);
   const afterCrash = stub.pulls.length;
-  const secondExit = child(false);
+  const secondExit = await child(false);
   const afterRecovery = stub.pulls.length;
   const intent = store.getPublishIntent(taskId);
   const task = store.getTask(taskId);
