@@ -9,6 +9,8 @@ open one pull request that carries its own evidence.
 
 It never merges. It stops and hands you the decision.
 
+**Repository: https://github.com/UserAkku/contractkeeper**
+
 Built for **Night Shift** (WeMakeDevs × Sonar × Future AGI, 17–23 Dec 2026),
 with Omega as the orchestration runtime, Tirion as the coding worker, and
 SonarQube as the acceptance gate.
@@ -177,6 +179,8 @@ open runs/<shiftId>/morning-report.html
 One model key serves both Omega and Tirion.
 
 ## What is real here, and what is not yet
+
+A real keyless run is checked in at `docs/example-run/`: one shift, one blocked task, 27 log lines, chain verified. It is what the crew does when it cannot prove something, and it is the shape a night produces when the model key or the SonarQube project is missing: work is refused, not invented.
 
 Real, and reproducible in this repository:
 

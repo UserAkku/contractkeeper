@@ -77,6 +77,12 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
       continue;
     }
 
+    if (options.store.getTask(next.id)) {
+      options.log.write({ event: "shift.poll", found: 0, taskId: next.id, skipped: "already examined in an earlier shift" });
+      await sleep(options.pollSeconds * 1000);
+      continue;
+    }
+
     options.log.write({ event: "shift.poll", found: 1, taskId: next.id, candidateCommit: next.candidateCommit });
     options.store.createTask({
       id: next.id,
