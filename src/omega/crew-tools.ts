@@ -21,7 +21,7 @@ import { runTirion } from "../tools/tirion.js";
 import { publishPullRequest, deterministicBranch } from "../publish/publisher.js";
 import type { GithubClient } from "../tools/github.js";
 import type { SonarClient } from "../tools/sonar.js";
-import { ensureBranchWorktree, ensureDetachedWorktree, commitAll, pushBranch } from "../worktree.js";
+import { ensureBranchWorktree, ensureDetachedWorktree, commitAll, pushBranch, headOf, git } from "../worktree.js";
 
 /**
  * Omega types a tool's result as JsonValue. These tools return plain JSON
@@ -241,6 +241,7 @@ export function createCrewTools(ctx: CrewContext) {
         "- Do not edit contracts/, src/, tests/, .github/ or sonar-project.properties."
       ].join("\n");
 
+      const headBefore = headOf(worktree);
       const run = await runTirion({
         bin: ctx.config.tirionBin,
         cwd: worktree,
@@ -255,18 +256,29 @@ export function createCrewTools(ctx: CrewContext) {
         }
       });
 
-      const patchHash = createHash("sha256").update(run.diff).digest("hex");
+      // Tirion sometimes commits its own work, which leaves the working tree
+      // clean and hides the change from a plain diff. Adopt whatever HEAD moved
+      // to, so the repaired commit is never an empty string.
+      let diff = run.diff;
+      let filesChanged = run.filesChanged;
       let commit = "";
-      if (run.diff.trim() !== "") {
+      if (diff.trim() !== "") {
         commit = commitAll(worktree, `contractkeeper: repair ${taskId} (attempt ${attempt})\n\n${instruction.slice(0, 400)}`);
+      } else if (headOf(worktree) !== headBefore) {
+        commit = headOf(worktree);
+        diff = git(worktree, ["diff", `${headBefore}..${commit}`], { allowFailure: true });
+        const changed = git(worktree, ["diff", "--name-only", `${headBefore}..${commit}`], { allowFailure: true });
+        filesChanged = changed === "" ? [] : changed.split("\n").map((line: string) => line.trim()).filter(Boolean);
       }
+
+      const patchHash = createHash("sha256").update(diff).digest("hex");
 
       const ref = evidence(ctx, taskId).write("patch", {
         attempt,
         commit,
         patchHash,
-        filesChanged: run.filesChanged,
-        diff: run.diff,
+        filesChanged,
+        diff,
         tirion: {
           ok: run.ok,
           exitCode: run.exitCode,

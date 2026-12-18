@@ -185,10 +185,34 @@ Measured on 19 Dec 2026 with a Groq free-tier key:
   anything. That is a limit of the free tier, not of the integration: the same
   call is the one a paid tier or another provider serves.
 
-So the honest current state: classification and planning are proven live; the
-repair needs a provider whose per-minute budget fits a coding turn (Mistral, or
-a paid Groq tier). The crew blocks rather than pretending: the run ends
-`blocked` with every failed acceptance check listed.
+So the split is deliberate: **Gemini (`google:gemini-2.5-flash`) carries
+Tirion's coding turn**, because its free tier serves a request of that size, and
+**Groq stays as the documented fallback** for the smaller Omega turns. The crew
+blocks rather than pretending when neither provider can answer: the run ends
+`blocked` with every failed acceptance check listed, and the morning report says
+which check failed and why.
+
+### The SonarQube gate, and what "green" means here
+
+The gate is read for one specific analysis: the one whose revision is the
+repaired commit. The pipeline scans the repair worktree itself
+(`SONAR_SCANNER_CMD`) with `sonar.scm.revision` pinned to that commit, then asks
+`/api/qualitygates/project_status` about that analysis. No analysis for that
+revision means no proof, and the task stays blocked. An older green result is
+never reused for a newer patch.
+
+Two honest caveats about the number this produces:
+
+- It is Sonar's **new-code** gate. On the first analysis of this repository it
+  passes (new reliability, security and maintainability ratings 1, 0% new
+  duplication, 100% hotspots reviewed) while the project overall still carries
+  18 vulnerabilities, 1 bug and 4 code smells, and an overall security rating of
+  E. The gate says the repair introduced no new debt; it does not say the
+  repository is clean.
+- The GitHub token the Publisher uses is a **fine-grained personal access
+  token, scoped to this one repository (contents and pull requests) and expiring
+  in 30 days**. It is a short-lived, single-repo credential on purpose: the
+  least a bot needs to open one pull request, and nothing more.
 
 ### What it needs from you
 
@@ -196,7 +220,7 @@ a paid Groq tier). The crew blocks rather than pretending: the run ends
 | --- | --- | --- |
 | `CK_MODEL` + a key | the three agents, and the instruction Tirion follows | the crew probes, then blocks: it will not guess a classification |
 | Tirion signed in (`tirion auth login`) | the actual code repair | repair cannot run |
-| `GITHUB_TOKEN` (contents + pull-requests write, one repo) | publish one PR | verification completes, publishing is skipped |
+| `GITHUB_TOKEN` (contents + pull-requests write, one repo, short expiry) | publish one PR | verification completes, publishing is skipped |
 | `SONAR_TOKEN` + `SONAR_PROJECT_KEY` | the gate that decides acceptance | acceptance fails closed: no gate, no verified repair |
 
 One model key serves both Omega and Tirion.
