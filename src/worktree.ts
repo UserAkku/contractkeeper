@@ -51,7 +51,7 @@ function linkNodeModules(repoRoot: string, worktree: string): void {
 }
 
 export function commitAll(worktree: string, message: string): string {
-  git(worktree, ["add", "-A"]);
+  git(worktree, ["add", "-A", "--", ".", ":(exclude)node_modules"]);
   git(worktree, ["-c", "user.name=ContractKeeper", "-c", "user.email=contractkeeper@users.noreply.github.com", "commit", "-m", message]);
   return git(worktree, ["rev-parse", "HEAD"]);
 }

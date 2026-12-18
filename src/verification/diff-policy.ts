@@ -55,6 +55,8 @@ export function evaluateDiff(
   let linesChanged = 0;
 
   for (const file of files) {
+    // The repair worktree links node_modules in so the code can run; it is not part of the patch.
+    if (file.path === "node_modules" || file.path.startsWith("node_modules/")) continue;
     linesChanged += file.additions + file.deletions;
     const blocked = matches(file.path, policy.protected);
     if (blocked) {
