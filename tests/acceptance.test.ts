@@ -44,7 +44,7 @@ describe("acceptance policy", () => {
     const result = evaluateAcceptance(good());
     expect(result.verified).toBe(true);
     expect(result.blockedReason).toBeNull();
-    expect(result.checks).toHaveLength(7);
+    expect(result.checks).toHaveLength(8);
   });
 
   it("refuses a repair with no reproduced failure", () => {
