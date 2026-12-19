@@ -276,6 +276,24 @@ Two honest caveats about the number this produces:
   in 30 days**. It is a short-lived, single-repo credential on purpose: the
   least a bot needs to open one pull request, and nothing more.
 
+### When the gate fails, the gate is the work
+
+A failing gate used to end the task. Now it starts a second, narrower round: the
+analysis's open findings in the new code period are read
+(`/api/issues/search`), the planner decides whether a correction is even allowed
+(the findings must point inside the paths a correction may touch, and the
+attempt budget must not be spent), and the coding worker is handed an
+instruction that names the rule, the file and the line for each finding. Its
+commit is then put through the same probes and the same suite, scanned again,
+and the gate is read for the new commit. Both analyses go into the pull request
+body, the one that failed and the one for the commit that was published.
+
+The decision is a pure function and the sequence takes every external step as an
+injected function, so both are tested with fakes rather than argued about:
+`src/verification/remediation.ts` and `src/verification/cycle.ts`. The worker
+gets one remediation attempt per task, and the paths it may touch are the
+planner's, not the worker's, to choose.
+
 ### What it needs from you
 
 | what | why | without it |
