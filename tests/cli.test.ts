@@ -45,7 +45,7 @@ describe("argument parsing", () => {
     process.argv = ["node", "cli", "shift", "--shift", "args-test", "--hours", "6", "--hours", "0.02", "--poll-seconds", "1", "--max-tasks", "0"];
     await main();
 
-    const first = readFileSync(join(dir, "runs", "args-test.jsonl"), "utf8").split("\n").filter(Boolean)[0];
+    const first = readFileSync(join(dir, "runs", "args-test.jsonl"), "utf8").split("\n").filter(Boolean)[0] ?? "";
     expect(JSON.parse(first).hours).toBe(0.02);
     expect(process.exitCode ?? 0).toBe(0);
   });
@@ -64,7 +64,7 @@ describe("argument parsing", () => {
     process.argv = ["node", "cli", "shift", "--shift", "env-test", "--max-tasks", "0"];
     await main();
 
-    const first = readFileSync(join(dir, "runs", "env-test.jsonl"), "utf8").split("\n").filter(Boolean)[0];
+    const first = readFileSync(join(dir, "runs", "env-test.jsonl"), "utf8").split("\n").filter(Boolean)[0] ?? "";
     expect(JSON.parse(first).hours).toBe(0.02);
     expect(process.exitCode ?? 0).toBe(0);
   });
