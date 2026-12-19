@@ -66,6 +66,10 @@ jobs:
           CK_MODEL_API_KEY: ${{ secrets.CK_MODEL_API_KEY }}
           TIRION_BIN: tirion
           GITHUB_REPOSITORY: ${{ github.repository }}
+          # The crew talks to the test's local GitHub double, so the token is a
+          # placeholder: nothing in this job reaches the real API, and the push
+          # goes to a throwaway bare repository.
+          GITHUB_TOKEN: stub-token
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
           TIRION_BUILD_PROVIDER_PROFILE: google
