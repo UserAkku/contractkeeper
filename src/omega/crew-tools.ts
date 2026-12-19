@@ -519,7 +519,11 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
             `-Dsonar.host.url=${ctx.config.sonar?.host ?? ""}`,
             `-Dsonar.token=${ctx.config.sonar?.token ?? ""}`,
             `-Dsonar.projectKey=${ctx.config.sonar?.projectKey ?? ""}`,
-            `-Dsonar.scm.revision=${commit}`
+            `-Dsonar.scm.revision=${commit}`,
+            // The JavaScript/TypeScript bridge is a separate node process; on a
+            // repository this size the default heap lets it die mid-analysis
+            // with "End of stream" and the scan exits 3.
+            "-Dsonar.javascript.node.maxspace=4096"
           ],
           repairWorktree,
           600000

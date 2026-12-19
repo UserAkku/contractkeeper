@@ -1,6 +1,11 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Vite's cache lives in the working tree, not in node_modules. A repair
+  // worktree links node_modules in from the checkout it was created from, so a
+  // cache under node_modules is a write outside the worktree: the coding worker
+  // is confined to its worktree and asks permission for it, then stops.
+  cacheDir: "./.vite-cache",
   test: {
     // Only this repository's own tests. Worktrees under .ck-work contain a copy
     // of the suite at another commit and must never run here.
