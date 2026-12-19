@@ -270,7 +270,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+// The command runner only fires when this file is the entry point. Importing it
+// (for example from a test that checks the argument parsing) must not run a
+// command.
+if (process.env.CK_NO_AUTORUN !== "1") {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}
