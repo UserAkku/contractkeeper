@@ -268,7 +268,11 @@ async function crashTestOmega(): Promise<void> {
     CK_LOG_DIR: logDir,
     CK_WORK_DIR: join(root, "work"),
     CK_GITHUB_API_BASE: stub.url,
-    GITHUB_REPOSITORY: "UserAkku/contractkeeper"
+    GITHUB_REPOSITORY: "UserAkku/contractkeeper",
+    // The worker's own exit code is not what this test is about: it kills the
+    // worker to prove recovery. The override is explicit, it is the same switch
+    // a human uses, and the run log records acceptance.human_override.
+    CK_ACCEPT_FAILED_TIRION: taskId
   };
   const args = ["--import", "tsx", join(repoDir, "src", "cli.ts"), "task", "--shift", "crash-omega", "--id", taskId, "--candidate", entry.candidateCommit, "--base", entry.baseCommit];
   const runChild = (): Promise<number> =>
@@ -321,6 +325,7 @@ async function crashTestOmega(): Promise<void> {
         probeNodesExecuted: count("workflow.step.started", "probe_candidate"),
         publishNodesExecuted: count("workflow.step.started", "publish"),
         checkpoints: count("workflow.checkpointed"),
+        workerOverride: `CK_ACCEPT_FAILED_TIRION=${taskId} - the recovery test accepts a failed coding-worker invocation on purpose; recovery is what is under test`,
         note: "The first worker is killed from outside the moment GitHub has the pull request. The second resumes from the checkpoint, does not re-execute the completed nodes, and adopts that PR."
       },
       null,
