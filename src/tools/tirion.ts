@@ -91,7 +91,10 @@ export function buildTirionArgs(options: TirionRunOptions): string[] {
 export async function runTirion(options: TirionRunOptions): Promise<TirionRunResult> {
   const argv = buildTirionArgs(options);
   const startedAt = Date.now();
-  const env: NodeJS.ProcessEnv = { ...process.env, ...options.env, TIRION_NO_UPDATE_CHECK: "1" };
+  // An explicit env replaces the parent's instead of merging over it: the crew
+  // passes a scrubbed environment so the worker cannot read credentials it does
+  // not need.
+  const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), TIRION_NO_UPDATE_CHECK: "1" };
 
   return new Promise<TirionRunResult>((resolve) => {
     const child = spawn(options.bin, argv, {

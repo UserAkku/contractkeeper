@@ -67,7 +67,9 @@ export interface CrewRuntime {
 export function createCrewRuntime(options: CrewRuntimeOptions): CrewRuntime {
   const { config, store, log } = options;
 
-  const github = config.github ? new GithubClient({ token: config.github.token, repository: config.github.repository }) : null;
+  const github = config.github
+    ? new GithubClient({ token: config.github.token, repository: config.github.repository, apiBase: config.github.apiBase })
+    : null;
   const sonar = config.sonar
     ? new SonarClient({ host: config.sonar.host, token: config.sonar.token, projectKey: config.sonar.projectKey })
     : null;
@@ -232,7 +234,11 @@ export function finalizeTask(store: Store, taskId: string, output: AgentWorkflow
     const acceptance = readEvidence("acceptance");
     const scout = readEvidence("scout");
     const classification = (payload.classification ?? scout?.classification ?? store.getTask(taskId)?.classification) as string | null;
+    // A step that refused (publish, scope, gate) records the precise reason on
+    // the task. That beats anything reconstructed here, which can only guess.
+    const recorded = store.getTask(taskId)?.blockedReason;
     const reason =
+      (recorded !== null && recorded !== undefined && recorded !== "" ? recorded : null) ||
       (typeof payload.blockedReason === "string" && payload.blockedReason) ||
       (typeof acceptance?.blockedReason === "string" && acceptance.blockedReason) ||
       (classification ? `classified ${classification}: ${String(scout?.rationale ?? "")}` : "the Scout produced no classification (no model key, or the model did not answer with JSON)");

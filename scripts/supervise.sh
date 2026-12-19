@@ -18,7 +18,7 @@ attempt=0
 while true; do
   attempt=$((attempt + 1))
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) supervisor: starting worker (attempt $attempt) shift=$SHIFT" >> "$LOG_DIR/supervisor.log"
-  CK_SHIFT_ID="$SHIFT" npx tsx src/cli.ts shift --hours "$HOURS" --poll-seconds "$POLL" "$@"
+  CK_SHIFT_ID="$SHIFT" CK_HOURS="$HOURS" CK_POLL_SECONDS="$POLL" npx tsx src/cli.ts shift "$@"
   code=$?
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) supervisor: worker exited with $code" >> "$LOG_DIR/supervisor.log"
   if [ "$code" -eq 0 ]; then

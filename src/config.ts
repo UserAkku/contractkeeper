@@ -16,6 +16,8 @@ export interface GithubConfig {
   readonly token: string;
   readonly repository: string;
   readonly baseBranch: string;
+  /** Override the API base (the crash test points the crew at a local stub). */
+  readonly apiBase?: string;
 }
 
 export interface SonarConfig {
@@ -75,7 +77,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const repository = optional(env, "GITHUB_REPOSITORY");
   const github: GithubConfig | null =
     githubToken && repository
-      ? { token: githubToken, repository, baseBranch: optional(env, "GITHUB_BASE_BRANCH") ?? "main" }
+      ? {
+          token: githubToken,
+          repository,
+          baseBranch: optional(env, "GITHUB_BASE_BRANCH") ?? "main",
+          apiBase: optional(env, "CK_GITHUB_API_BASE")
+        }
       : null;
 
   const sonarToken = optional(env, "SONAR_TOKEN");

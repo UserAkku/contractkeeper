@@ -26,7 +26,7 @@ const ROOT = resolve(process.cwd());
 const CONTRACT_DIR = join(ROOT, "contracts");
 
 function arg(name: string, fallback?: string): string | undefined {
-  const index = process.argv.indexOf(`--${name}`);
+  const index = process.argv.lastIndexOf(`--${name}`);
   if (index === -1) return fallback;
   const value = process.argv[index + 1];
   return value && !value.startsWith("--") ? value : fallback;
@@ -97,8 +97,8 @@ async function runOneTask(): Promise<void> {
 
 async function shift(): Promise<void> {
   const { config, store, log, shiftId } = setup();
-  const hours = Number(arg("hours") ?? "6");
-  const pollSeconds = Number(arg("poll-seconds") ?? "600");
+  const hours = Number(arg("hours") ?? process.env.CK_HOURS ?? "6");
+  const pollSeconds = Number(arg("poll-seconds") ?? process.env.CK_POLL_SECONDS ?? "600");
   const queuePath = resolve(arg("queue") ?? join(ROOT, "queue.json"));
   const maxTasks = arg("max-tasks") ? Number(arg("max-tasks")) : undefined;
   store.startShift(shiftId, { hours, pollSeconds, queue: queuePath });
@@ -159,7 +159,7 @@ async function crashTestPublish(): Promise<void> {
 
 async function crashTest(): Promise<void> {
   const config = loadConfig();
-  const stub = await startStubGithub();
+  const stub = await startStubGithub({ headSha: "head-sha" });
   const dir = join(config.workDir, "crash-test");
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });

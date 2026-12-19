@@ -19,6 +19,57 @@ describe("command runner", () => {
   });
 });
 
+describe("argument parsing", () => {
+  const argv = process.argv;
+
+  afterEach(() => {
+    process.argv = argv;
+    delete process.env.CK_HOURS;
+    delete process.env.CK_POLL_SECONDS;
+  });
+
+  it("lets the last occurrence of a flag win, and reads CK_HOURS as the fallback", async () => {
+    // The review's finding: arg() used indexOf, so the first --hours won. The
+    // supervisor passed its own default before the caller's arguments, so every
+    // leg ran the supervisor's 6 hours no matter what the workflow asked for.
+    const { mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "ck-args-"));
+    process.env.CK_DB = join(dir, "args.db");
+    process.env.CK_LOG_DIR = join(dir, "runs");
+
+    const { main } = await import("../src/cli.js");
+    // max-tasks 0 makes the shift exit on its first poll, so this stays a test
+    // of the argument parsing rather than a shift that runs for hours.
+    process.argv = ["node", "cli", "shift", "--shift", "args-test", "--hours", "6", "--hours", "0.02", "--poll-seconds", "1", "--max-tasks", "0"];
+    await main();
+
+    const first = readFileSync(join(dir, "runs", "args-test.jsonl"), "utf8").split("\n").filter(Boolean)[0];
+    expect(JSON.parse(first).hours).toBe(0.02);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
+  it("falls back to CK_HOURS when no flag is given", async () => {
+    const { mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "ck-args-"));
+    process.env.CK_DB = join(dir, "args.db");
+    process.env.CK_LOG_DIR = join(dir, "runs");
+    process.env.CK_HOURS = "0.02";
+    process.env.CK_POLL_SECONDS = "1";
+
+    const { main } = await import("../src/cli.js");
+    process.argv = ["node", "cli", "shift", "--shift", "env-test", "--max-tasks", "0"];
+    await main();
+
+    const first = readFileSync(join(dir, "runs", "env-test.jsonl"), "utf8").split("\n").filter(Boolean)[0];
+    expect(JSON.parse(first).hours).toBe(0.02);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+});
+
 describe("commands in process", () => {
   const argv = process.argv;
 

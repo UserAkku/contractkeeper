@@ -27,7 +27,9 @@ export interface StubGithub {
   close(): Promise<void>;
 }
 
-export async function startStubGithub(options: { owner?: string; repo?: string } = {}): Promise<StubGithub> {
+export async function startStubGithub(
+  options: { owner?: string; repo?: string; headSha?: string } = {}
+): Promise<StubGithub> {
   const owner = options.owner ?? "UserAkku";
   const repo = options.repo ?? "contractkeeper";
   const pulls: StubPullRequest[] = [];
@@ -67,7 +69,10 @@ export async function startStubGithub(options: { owner?: string; repo?: string }
           html_url: `https://github.com/${owner}/${repo}/pull/${number}`,
           state: "open",
           created_at: new Date().toISOString(),
-          head: { sha: `sha-${body.head}`, ref: body.head ?? "" },
+          // The sha GitHub reports for a pull request is the sha of the branch
+          // head at that moment. A test that cares about the exact-commit
+          // guarantee sets it; otherwise it is derived from the branch name.
+          head: { sha: options.headSha ?? `sha-${body.head}`, ref: body.head ?? "" },
           base: { ref: body.base ?? "main" },
           title: body.title ?? "",
           body: body.body ?? ""

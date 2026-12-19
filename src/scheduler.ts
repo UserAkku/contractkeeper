@@ -64,10 +64,12 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
     }
   }
 
+  const skipped = new Set<string>();
+
   while (now() < deadline) {
     const queue = loadQueue(options.queuePath);
     const known = new Set(options.store.listTasks(options.shiftId).map((task) => task.id));
-    const next = queue.find((entry) => !known.has(entry.id));
+    const next = queue.find((entry) => !known.has(entry.id) && !skipped.has(entry.id));
     const limitReached = options.maxTasks !== undefined && processed >= options.maxTasks;
 
     if (!next || limitReached) {
@@ -78,8 +80,9 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
     }
 
     if (options.store.getTask(next.id)) {
+      skipped.add(next.id);
       options.log.write({ event: "shift.poll", found: 0, taskId: next.id, skipped: "already examined in an earlier shift" });
-      await sleep(options.pollSeconds * 1000);
+      await sleep(Math.min(options.pollSeconds * 1000, 5000));
       continue;
     }
 

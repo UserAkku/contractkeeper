@@ -171,7 +171,14 @@ export function buildWorkflow(): AgentWorkflow {
       },
       { id: "e18", source: "accept", target: "blocked", kind: "fallback" },
       { id: "e19", source: "compose", target: "publish" },
-      { id: "e20", source: "publish", target: "verified" }
+      {
+        id: "e20",
+        source: "publish",
+        target: "verified",
+        kind: "branch",
+        condition: { path: "output.content.published", equals: true }
+      },
+      { id: "e21", source: "publish", target: "blocked", kind: "fallback" }
     ],
     metadata: {
       acceptance: "src/verification/acceptance.ts",

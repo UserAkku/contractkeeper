@@ -66,7 +66,7 @@ export function parseJsonAnswer(content: unknown): Record<string, unknown> | nul
 
 function run(command: string, args: readonly string[], cwd: string, timeoutMs = 600000): Promise<{ code: number | null; output: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
     let output = "";
     const cap = 200_000;
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -85,6 +85,41 @@ function run(command: string, args: readonly string[], cwd: string, timeoutMs = 
       resolve({ code: null, output: error.message });
     });
   });
+}
+
+/**
+ * The environment a child process gets.
+ *
+ * The worker holds the GitHub, SonarQube and model credentials. Anything the
+ * crew executes runs as a child of this process and can read its environment,
+ * so an inherited process.env hands the candidate's own code every credential
+ * the crew has. They are removed by name before the child starts; the few
+ * children that genuinely need one get it explicitly.
+ */
+const SECRET_ENV = /(TOKEN|SECRET|PASSWORD|API_KEY|^GITHUB_|^GH_|^SONAR_|^CK_MODEL|^GOOGLE_|^GEMINI_)/i;
+
+function scrubEnv(keep: readonly RegExp[] = []): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (SECRET_ENV.test(key) && !keep.some((pattern) => pattern.test(key))) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
+/** Children that execute candidate code: no worker credential at all. */
+function childEnv(): NodeJS.ProcessEnv {
+  return scrubEnv();
+}
+
+/**
+ * Tirion needs its model key and nothing else. It never talks to GitHub or
+ * SonarQube, so those credentials stay out of its environment even though it is
+ * the one child allowed a key.
+ */
+function tirionEnv(): NodeJS.ProcessEnv {
+  return scrubEnv([/^CK_MODEL_API_KEY$/, /^GOOGLE_API_KEY$/, /^GEMINI_API_KEY$/]);
 }
 
 function requireTask(ctx: CrewContext, taskId: string) {
@@ -252,6 +287,7 @@ export function createCrewTools(ctx: CrewContext) {
         sessionId: `ck-${taskId.replace(/[^a-zA-Z0-9._-]/g, "-")}-a${attempt}-${Date.now().toString(36)}`,
         permissionMode: "fail-on-ask",
         access: "workspace",
+        env: tirionEnv(),
         onStart: (pid, argv) => {
           ctx.log.write({ event: "tirion.started", taskId, attempt, pid, argv: argv.slice(0, 3).concat(["..."]) });
         }
@@ -329,6 +365,27 @@ export function createCrewTools(ctx: CrewContext) {
       const startedAt = Date.now();
       ctx.store.updateTask(taskId, { status: "verifying" });
       const worktree = join(ctx.workRoot, taskId, "repair");
+
+      // Scope before execution. The repair worktree holds code from the
+      // candidate, and running the suite is the first moment any of it runs. A
+      // patch that reaches a protected path is refused here, before a single
+      // test or probe executes, and the refusal is stored as evidence so the
+      // gate and the acceptance policy both read it.
+      const bundle = evidence(ctx, taskId);
+      const patch = bundle.read<{ commit: string }>("patch");
+      const diff = evaluateGitDiff(loadPolicy(ctx.contractDir), worktree, task.candidateCommit, patch?.commit ?? "HEAD");
+      bundle.write("diff", diff);
+      if (!diff.ok) {
+        ctx.store.recordStep(taskId, "run_regression", "failed", `scope: ${diff.violations.join("; ")}`);
+        ctx.log.write({
+          event: "verification.scope_refused",
+          taskId,
+          filesChanged: diff.filesChanged,
+          violations: diff.violations
+        });
+        return { testsExitCode: null, probesOk: false, failing: [], diffOk: false, violations: diff.violations, evidenceRef: "diff", refusedBeforeExecution: true };
+      }
+
       const tests = await run("npx", ["vitest", "run", "--reporter=dot"], worktree, 600000);
       const contract = loadContract(ctx.contractDir);
       const scenarios = loadScenarios(ctx.contractDir);
@@ -392,6 +449,19 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
     inputSchema: { taskId: "string", commit: "string" },
     execute: async ({ taskId, commit }: { taskId: string; commit: string }) => {
       const startedAt = Date.now();
+      const storedDiff = evidence(ctx, taskId).read<{ ok: boolean; violations: string[] }>("diff");
+      if (storedDiff && !storedDiff.ok) {
+        const refused = {
+          state: "NONE" as const,
+          analysisId: null,
+          analysedCommit: null,
+          conditions: [],
+          detail: `the patch is out of scope: ${storedDiff.violations.join("; ")}`
+        };
+        evidence(ctx, taskId).write("sonar", refused);
+        ctx.log.write({ event: "verification.sonar", taskId, state: "NONE", detail: refused.detail });
+        return refused;
+      }
       if (!ctx.sonar) {
         const result = { state: "NONE" as const, analysisId: null, analysedCommit: null, conditions: [], detail: "SonarQube is not configured" };
         evidence(ctx, taskId).write("sonar", result);
@@ -472,9 +542,12 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
       const auditor = bundle.read<{ verdict: "VERIFIED" | "RETRY" | "BLOCKED" | "NEEDS_HUMAN" }>("auditor");
 
       const worktree = join(ctx.workRoot, taskId, "repair");
-      const diff = existsSync(worktree)
-        ? evaluateGitDiff(loadPolicy(ctx.contractDir), worktree, task.candidateCommit, patch?.commit ?? "HEAD")
-        : null;
+      // The scope check now runs before the suite (run_regression writes it), so
+      // read that artifact rather than recomputing a second, possibly different
+      // answer here.
+      const storedDiff = bundle.read<Parameters<typeof evaluateAcceptance>[0]["diff"]>("diff");
+      const diff =
+        storedDiff ?? (existsSync(worktree) ? evaluateGitDiff(loadPolicy(ctx.contractDir), worktree, task.candidateCommit, patch?.commit ?? "HEAD") : null);
 
       const contractPath = join(ctx.contractDir, "released-contract.json");
       const scenariosPath = join(ctx.contractDir, "consumer-scenarios.json");
@@ -612,26 +685,70 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
       const branch = deterministicBranch(taskId);
       const worktree = join(ctx.workRoot, taskId, "repair");
       const patch = evidence(ctx, taskId).read<{ commit: string }>("patch");
+      const headSha = patch?.commit ?? "";
       if (!ctx.github) {
         ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "GitHub is not configured" });
         ctx.log.write({ event: "publish.skipped", taskId, reason: "github_not_configured" });
         return { published: false, reason: "GitHub is not configured: set GITHUB_TOKEN and GITHUB_REPOSITORY" };
       }
-      ctx.store.updateTask(taskId, { status: "publishing", branch });
-      try {
-        pushBranch(worktree, branch);
-        ctx.log.write({ event: "publish.pushed", taskId, branch, headSha: patch?.commit });
-      } catch (error) {
-        ctx.log.write({ event: "publish.push_failed", taskId, branch, error: error instanceof Error ? error.message : String(error) });
-        ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "push failed" });
-        return { published: false, reason: `push failed: ${error instanceof Error ? error.message : String(error)}` };
+      if (headSha === "") {
+        ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "the repair produced no commit" });
+        ctx.log.write({ event: "publish.skipped", taskId, reason: "no_repair_commit" });
+        return { published: false, reason: "the repair produced no commit, so there is nothing to publish" };
       }
+
+      // Reconcile before pushing. The branch name is deterministic, so a pull
+      // request may already exist for it; pushing first would move that PR's
+      // head away from the commit this task's evidence certifies, which is the
+      // one guarantee the pull request body makes.
+      const existing = await ctx.github.findPullRequestByHead(branch);
+      if (existing && existing.headSha !== headSha) {
+        const reason = `pull request #${existing.number} already exists for ${branch} at ${existing.headSha.slice(0, 12)}, not the certified commit ${headSha.slice(0, 12)}`;
+        ctx.log.write({
+          event: "publish.head_mismatch",
+          taskId,
+          prNumber: existing.number,
+          branch,
+          certifiedHead: headSha,
+          pullRequestHead: existing.headSha
+        });
+        ctx.store.updateTask(taskId, { status: "blocked", blockedReason: `${reason}: a human has to reconcile it` });
+        return { published: false, prNumber: existing.number, htmlUrl: existing.htmlUrl, reason };
+      }
+
+      ctx.store.updateTask(taskId, { status: "publishing", branch });
+      if (existing) {
+        ctx.log.write({ event: "publish.push_skipped", taskId, branch, headSha, note: "the pull request already certifies this commit" });
+      } else {
+        try {
+          pushBranch(worktree, branch);
+          ctx.log.write({ event: "publish.pushed", taskId, branch, headSha });
+        } catch (error) {
+          ctx.log.write({ event: "publish.push_failed", taskId, branch, error: error instanceof Error ? error.message : String(error) });
+          ctx.store.updateTask(taskId, { status: "blocked", blockedReason: "push failed" });
+          return { published: false, reason: `push failed: ${error instanceof Error ? error.message : String(error)}` };
+        }
+      }
+
       const outcome = await publishPullRequest(
         { store: ctx.store, github: ctx.github, log: ctx.log, crashAfterCreate: ctx.config.faultAfterPrCreate },
-        { taskId, branch, headSha: patch?.commit ?? "", title, body, base: ctx.config.github?.baseBranch ?? "main" }
+        { taskId, branch, headSha, title, body, base: ctx.config.github?.baseBranch ?? "main" }
       );
-      ctx.store.updateTask(taskId, { status: "verified", prNumber: outcome.prNumber });
-      return { published: true, prNumber: outcome.prNumber, htmlUrl: outcome.htmlUrl, adopted: outcome.adopted, reconciled: outcome.reconciled };
+      if (!outcome.published) {
+        // The publisher refused to certify a pull request that stands on a
+        // different commit. It has already recorded why; the workflow must not
+        // reach "verified" from here, which is what edge e20 enforces.
+        return { published: false, prNumber: outcome.prNumber, htmlUrl: outcome.htmlUrl, reason: outcome.reason };
+      }
+      ctx.store.updateTask(taskId, { status: "publishing", prNumber: outcome.prNumber });
+      return {
+        published: true,
+        prNumber: outcome.prNumber,
+        htmlUrl: outcome.htmlUrl,
+        commit: headSha,
+        adopted: outcome.adopted,
+        reconciled: outcome.reconciled
+      };
     }
   });
 
