@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ContractKeeper · morning report · shift-50488602527</title>
+<style>
+  :root{--ink:#0c1016;--panel:#141a22;--line:#222b36;--text:#e6e9ee;--muted:#93a0b0;--amber:#e0a94a;--green:#5fbf8a;--red:#e0715f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:56px 28px 96px}
+  h1,h2,h3{font-family:Georgia,"Iowan Old Style",serif;font-weight:600;letter-spacing:-.01em;margin:0}
+  h1{font-size:38px;line-height:1.2}
+  h2{font-size:22px;margin:56px 0 18px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  h3{font-size:19px}
+  .kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .sub{color:var(--muted);margin:10px 0 0}
+  .strip{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:36px 0 0}
+  .strip div{background:var(--panel);padding:18px 16px}
+  .strip b{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;color:var(--amber);line-height:1.1}
+  .strip span{font-size:12px;color:var(--muted)}
+  .card{background:var(--panel);border:1px solid var(--line);padding:22px;margin:16px 0}
+  .card header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .tag{font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:4px 9px;border:1px solid var(--line)}
+  .tag.ok{color:var(--green);border-color:#2c4a3a}
+  .tag.warn{color:var(--amber);border-color:#4a3f2c}
+  .lede{color:#c9d1db;margin:12px 0}
+  .muted{color:var(--muted)}
+  dl{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0 0}
+  dt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  dd{margin:4px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+  a{color:var(--amber);text-decoration:none;border-bottom:1px solid #4a3f2c}
+  ul.checks{list-style:none;padding:0;margin:18px 0 0;border-top:1px solid var(--line)}
+  ul.checks li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  ul.checks li span{font-family:ui-monospace,monospace;font-size:11px;margin-right:8px;color:var(--muted)}
+  ul.checks li.pass span{color:var(--green)}
+  ul.checks li.fail span{color:var(--red)}
+  ul.checks em{color:var(--muted);font-style:normal;font-size:13px}
+  ul.checks em::before{content:"· ";color:#4a5563}
+  ul.checks b{font-weight:500}
+  ul.log{list-style:none;padding:0;margin:0;font-family:ui-monospace,monospace;font-size:13px}
+  ul.log li{padding:6px 0;border-bottom:1px solid var(--line);color:#c9d1db}
+  ul.log time{color:var(--muted);margin-right:10px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 0;border-bottom:1px solid var(--line)}
+  th{font-weight:500;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+  td.n{font-family:ui-monospace,monospace;color:var(--amber)}
+  footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+  .badge{display:inline-block;padding:3px 8px;border:1px solid #2c4a3a;color:var(--green);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  @media(max-width:720px){.strip{grid-template-columns:repeat(2,1fr)}dl{grid-template-columns:repeat(2,1fr)}h1{font-size:30px}}
+</style></head>
+<body><div class="wrap">
+  <p class="kicker">ContractKeeper · night shift shift-50488602527</p>
+  <h1>Good morning. Here is what happened while nobody was watching.</h1>
+  <p class="sub">2026-12-19 12:41 → 2026-12-19 19:27 UTC · 6h 46m unattended</p>
+  <p class="sub">The shift ran to its end.</p>
+
+  <div class="strip">
+    <div><b>1</b><span>verified repairs</span></div>
+    <div><b>0</b><span>need a decision</span></div>
+    <div><b>0</b><span>duplicate PRs</span></div>
+    <div><b>6h 46m</b><span>unattended</span></div>
+    <div><b>1</b><span>tasks examined</span></div>
+  </div>
+
+  <h2>Changes ready for your review</h2>
+  <article class="card">
+  <header><h3>Restored <code>priceCents</code> on products.list</h3><span class="tag ok">verified</span></header>
+  <p class="lede">The required field priceCents was renamed to price in the candidate response, causing consumer probes to fail. This accidental breaking change can be repaired safely by restoring the expected field name.</p>
+  <dl>
+    <div><dt>Endpoint</dt><dd>products.list</dd></div>
+    <div><dt>Commit</dt><dd><code>96ed7e98f1cd</code></dd></div>
+    <div><dt>Pull request</dt><dd>#3</dd></div>
+    <div><dt>SonarQube</dt><dd>gate not configured</dd></div>
+  </dl>
+  <ul class="checks"><li class="pass"><span>PASS</span> <b>Original failure reproduces on the candidate</b> <em>2 consumer scenario(s) failed at e646fa1f7464a03e10e6d08d727f0b469c7262d6</em></li><li class="pass"><span>PASS</span> <b>Protected contract and probes unchanged</b> <em>contract 988f1b68b30d and scenarios 1f0f0c6d84a7 match their frozen hashes</em></li><li class="pass"><span>PASS</span> <b>Consumer checks pass on the repaired build</b> <em>4 scenario(s) passed</em></li><li class="pass"><span>PASS</span> <b>Existing test suite passes</b> <em>npx vitest run exited 0</em></li><li class="pass"><span>PASS</span> <b>Diff stays in scope</b> <em>1 file(s), 7 line(s)</em></li><li class="pass"><span>PASS</span> <b>SonarQube gate passes for this exact commit</b> <em>gate OK for 96ed7e98f1cd (analysis f7474a97-83e3-4b32-ae20-00f5d047e2ff)</em></li><li class="pass"><span>PASS</span> <b>Evidence bundle is complete</b> <em>9 artifact(s) recorded</em></li><li class="pass"><span>PASS</span> <b>Independent auditor found no objection</b> <em>VERIFIED</em></li></ul>
+</article>
+
+  
+
+  <h2>Needs a decision from you</h2>
+  <p class="muted">Nothing is waiting on you.</p>
+
+  <h2>What went wrong</h2>
+  <ul class="log"><li><time>12:45:30</time> tirion.finished demo-price-rename-3 </li></ul>
+
+  <h2>Overnight execution</h2>
+  <table>
+    <tr><th>Measure</th><th>Value</th><th>Where it comes from</th></tr>
+    <tr><td>Unattended duration</td><td class="n">6h 46m</td><td>first and last line of the run log</td></tr>
+    <tr><td>Repository polls</td><td class="n">41</td><td>one per poll, 40 found nothing</td></tr>
+    <tr><td>Tasks examined</td><td class="n">1</td><td>task table</td></tr>
+    <tr><td>Verified / blocked / no regression / failed</td><td class="n">1 / 0 / 0 / 0</td><td>task table</td></tr>
+    <tr><td>Tirion invocations</td><td class="n">1</td><td>tirion.finished events (1 failed)</td></tr>
+    <tr><td>Model steps</td><td class="n">2</td><td>scout and auditor turns</td></tr>
+    <tr><td>Worker restarts</td><td class="n">0</td><td>worker.restart events</td></tr>
+    <tr><td>Runs resumed from a checkpoint</td><td class="n">0</td><td>workflow.resumed events</td></tr>
+    <tr><td>Pull requests opened twice for one task</td><td class="n">0</td><td>publish.created events per task in this log; a PR opened by anything else is not visible here</td></tr>
+    <tr><td>Run log</td><td class="n">116 lines</td><td><code>/home/runner/work/contractkeeper/contractkeeper/runs/shift-50488602527.jsonl</code></td></tr>
+  </table>
+
+  <h2>Can you trust this page?</h2>
+  <p>Every figure above is read from the task database or the append-only run log. The log is hash-chained, so a line cannot be edited without breaking the chain:
+  <span class="badge">chain verified</span></p>
+  <p class="muted">Quiet tasks with no regression: 0. The crew does not invent work to look busy; idle polls are listed as idle.</p>
+
+  <footer>
+    Generated from <code>/home/runner/work/contractkeeper/contractkeeper/runs/shift-50488602527.jsonl</code> and the task database. No model wrote this page.<br>
+    ContractKeeper opens pull requests and stops. It never merges.
+  </footer>
+</div></body></html>
