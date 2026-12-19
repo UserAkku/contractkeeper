@@ -70,6 +70,11 @@ jobs:
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
           TIRION_BUILD_PROVIDER_PROFILE: google
           TIRION_BUILD_BASE_MODEL: gemini-3.5-flash-lite
+          # This test kills the worker on purpose and its subject is recovery,
+          # not repair quality. A failed coding-worker invocation is accepted
+          # here explicitly, and the run log records acceptance.human_override
+          # for the task. A real shift has no such switch set.
+          CK_ACCEPT_FAILED_TIRION: crash-omega-1
         run: npx tsx src/cli.ts crash-test-omega
 
       - name: Keep the evidence
