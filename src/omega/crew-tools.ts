@@ -9,6 +9,7 @@ import { writeFileSync, mkdirSync, readFileSync, existsSync, copyFileSync } from
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { spawn, execFileSync } from "node:child_process";
+import { dirname } from "node:path";
 import { tool as omegaTool, type ToolDefinition } from "@future-agi/omega-core";
 import type { Config } from "../config.js";
 import type { Store } from "../state/store.js";
@@ -66,7 +67,11 @@ export function parseJsonAnswer(content: unknown): Record<string, unknown> | nul
 
 function run(command: string, args: readonly string[], cwd: string, timeoutMs = 600000): Promise<{ code: number | null; output: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
+    const child = spawn(resolveCommand(command), args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...childEnv(), PATH: fixedPath() }
+    });
     let output = "";
     const cap = 200_000;
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -97,6 +102,27 @@ function run(command: string, args: readonly string[], cwd: string, timeoutMs = 
  * children that genuinely need one get it explicitly.
  */
 const SECRET_ENV = /(TOKEN|SECRET|PASSWORD|API_KEY|^GITHUB_|^GH_|^SONAR_|^CK_MODEL|^GOOGLE_|^GEMINI_)/i;
+
+/**
+ * The directories a child may look a program up in. An inherited PATH is
+ * whatever the worker was started with, so it is replaced by this fixed list:
+ * the node installation's own bin directory (where npx lives) and the ordinary
+ * system directories.
+ */
+function fixedPath(): string {
+  const home = process.env.HOME ?? "";
+  return ["/usr/local/bin", "/usr/bin", "/bin", dirname(process.execPath), join(home, ".local/bin")].join(":");
+}
+
+function resolveCommand(command: string): string {
+  if (command.includes("/")) return command;
+  for (const dir of fixedPath().split(":")) {
+    if (dir === "") continue;
+    const candidate = join(dir, command);
+    if (existsSync(candidate)) return candidate;
+  }
+  return command;
+}
 
 function scrubEnv(keep: readonly RegExp[] = []): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};

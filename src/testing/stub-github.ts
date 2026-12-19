@@ -9,6 +9,7 @@
  */
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
+import { resolveBinary } from "../tools/tirion.js";
 
 export interface StubPullRequest {
   number: number;
@@ -42,7 +43,8 @@ export async function startStubGithub(
   const branchHead = (branch: string): string | null => {
     if (!options.repoDir || branch === "") return null;
     try {
-      return execFileSync("git", ["rev-parse", "--verify", `refs/heads/${branch}`], { cwd: options.repoDir, encoding: "utf8" }).trim();
+      // Resolved against fixed directories, not an inherited PATH.
+      return execFileSync(resolveBinary("git"), ["rev-parse", "--verify", `refs/heads/${branch}`], { cwd: options.repoDir, encoding: "utf8" }).trim();
     } catch {
       return null;
     }
