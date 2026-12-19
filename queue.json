@@ -1,8 +1,8 @@
 [
   {
-    "id": "demo-price-rename-2",
+    "id": "demo-price-rename-3",
     "baseCommit": "dfb91efa006db7f3e49bd3ffedd9a7b0226a9cbb",
     "candidateCommit": "e646fa1f7464a03e10e6d08d727f0b469c7262d6",
-    "note": "The demo regression, rebuilt on current main so the repair worktree runs the current suite. priceCents renamed to price; the backend's own tests still pass."
+    "note": "The demo regression, rebuilt on current main so the repair worktree runs the current suite. priceCents renamed to price; the backend's own tests still pass. A new task id for the clean run: the branch name is derived from it, so this run publishes its own pull request instead of standing on PR #2."
   }
 ]
