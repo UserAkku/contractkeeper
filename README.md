@@ -308,10 +308,10 @@ SonarQube project and a real GitHub repository. Links, not adjectives.
 - **A live SonarQube analysis and gate** for each repaired commit, in
   [the project](https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper),
   plus the same scan and gate in CI on every push.
-- **The recorded three-minute demo**, taken from the run that opened PR #1:
-  every beat is real output, the repair beat is real time and cut, with both
-  timestamps on every cut and a line on screen saying it is rendered from the
-  run log.
+- **The recorded three-minute demo** ([youtu.be/kk3NGWBlxTg](https://youtu.be/kk3NGWBlxTg)),
+  taken from the run that opened PR #4: every beat is real output, the repair
+  beat is real time and cut, with both timestamps on every cut and a line on
+  screen saying it is rendered from the run log.
 - The Omega graph, its checkpoints and its resume path; real HTTP consumer
   probes against a running build; the acceptance policy and its tests; the crash
   test with a real process kill; the benchmark numbers above; the morning
