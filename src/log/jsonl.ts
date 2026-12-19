@@ -55,6 +55,13 @@ export class ShiftLog {
     return log;
   }
 
+  /**
+   * Write one line, and mirror a readable summary of it to stdout.
+   *
+   * The file stays the source of truth: append-only, hash-chained, unchanged.
+   * The mirror exists so a six-hour unattended run is readable while it happens
+   * in the CI job log, not only in the artifact after it ends.
+   */
   write(event: LogEvent): LogLine {
     const body = {
       ...event,
@@ -65,10 +72,21 @@ export class ShiftLog {
     };
     const line: LogLine = { ...body, hash: hashLine(body) };
     appendFileSync(this.path, `${JSON.stringify(line)}\n`);
+    process.stdout.write(`${mirrorLine(line)}\n`);
     this.seq += 1;
     this.prev = line.hash;
     return line;
   }
+}
+
+/** One readable line for the console: time, event, and whatever identifies it. */
+export function mirrorLine(line: LogLine): string {
+  const bits = [line.ts.slice(11, 23), line.event];
+  for (const key of ["taskId", "nodeId", "status", "state", "detail"]) {
+    const value = line[key];
+    if (typeof value === "string" && value !== "") bits.push(value.slice(0, 90));
+  }
+  return bits.join("  ");
 }
 
 export function readLog(path: string): LogLine[] {
