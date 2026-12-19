@@ -18,6 +18,7 @@ import { evaluateAcceptance, type AcceptanceInput } from "../verification/accept
 import { evaluateGitDiff, loadPolicy } from "../verification/diff-policy.js";
 import { loadContract, loadScenarios, runProbes, startApiFrom, hashFile, type ProbeRun } from "../tools/probes.js";
 import { runTirion } from "../tools/tirion.js";
+import { clearStaleScannerLock } from "../tools/sonar.js";
 import { publishPullRequest, deterministicBranch } from "../publish/publisher.js";
 import type { GithubClient } from "../tools/github.js";
 import type { SonarClient } from "../tools/sonar.js";
@@ -375,6 +376,10 @@ export function createCrewTools(ctx: CrewContext) {
       const scanner = ctx.config.sonar?.scannerCmd ?? null;
       const repairWorktree = join(ctx.workRoot, taskId, "repair");
       if (scanner && existsSync(repairWorktree)) {
+        const clearedLock = clearStaleScannerLock(repairWorktree);
+        if (clearedLock) {
+          ctx.log.write({ event: "verification.sonar_lock_cleared", taskId, path: clearedLock });
+        }
         const scan = await run(
           scanner,
           [

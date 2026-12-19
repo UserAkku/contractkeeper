@@ -1,3 +1,6 @@
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
 /**
  * SonarQube Cloud gate reader.
  *
@@ -144,3 +147,18 @@ export class SonarClient {
     };
   }
 }
+
+/**
+ * A scan that was killed mid-run leaves SonarScanner's lock file behind, and the
+ * next scanner in the same worktree blocks on it until it times out. A run that
+ * is killed on purpose (the crash test, a cancelled shift, a stopped laptop) is
+ * an ordinary event here, so the lock is cleared before every scan and the
+ * clearing is reported rather than hidden.
+ */
+export function clearStaleScannerLock(worktree: string): string | null {
+  const lock = join(worktree, ".scannerwork", ".sonar_lock");
+  if (!existsSync(lock)) return null;
+  rmSync(lock, { force: true });
+  return lock;
+}
+

@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { createCrewTools, type CrewContext } from "../src/omega/crew-tools.js";
 import { Store } from "../src/state/store.js";
 import { ShiftLog } from "../src/log/jsonl.js";
-import { SonarClient, type GateResult } from "../src/tools/sonar.js";
+import { SonarClient, clearStaleScannerLock, type GateResult } from "../src/tools/sonar.js";
 import { commitAll } from "../src/worktree.js";
 import type { Config } from "../src/config.js";
 
@@ -265,5 +265,21 @@ describe("repair commit capture", () => {
     expect(patch.commit).toMatch(/^[0-9a-f]{40}$/);
     const head = execFileSync("git", ["-C", repair, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     expect(patch.commit).toBe(head);
+  });
+});
+
+describe("the scanner lock a killed run leaves behind", () => {
+  it("clears a stale lock and says where it was", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ck-lock-"));
+    mkdirSync(join(dir, ".scannerwork"), { recursive: true });
+    const lock = join(dir, ".scannerwork", ".sonar_lock");
+    writeFileSync(lock, "");
+    expect(clearStaleScannerLock(dir)).toBe(lock);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("does nothing when there is no lock", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ck-lock-"));
+    expect(clearStaleScannerLock(dir)).toBeNull();
   });
 });
