@@ -113,6 +113,25 @@ describe("sonar gate stage", () => {
     expect(args).toContain("-Dsonar.projectKey=p");
   });
 
+  it("produces the coverage report the gate reads, in the worktree being scanned", async () => {
+    const scannerLog = join(mkdtempSync(join(tmpdir(), "ck-scan-")), "scan.log");
+    const scanner = join(mkdtempSync(join(tmpdir(), "ck-scanner-")), "scanner.sh");
+    writeFileSync(scanner, `#!/bin/sh\nprintf '%s\\n' "$@" > ${scannerLog}\n[ -f coverage/lcov.info ] && echo HAS_COVERAGE >> ${scannerLog}\nexit 0\n`, { mode: 0o755 });
+    const { ctx } = context({ scanner, gate: okGate });
+    const repair = join(ctx.workRoot, "t1", "repair");
+    mkdirSync(repair, { recursive: true });
+    writeFileSync(
+      join(repair, "package.json"),
+      JSON.stringify({ name: "fixture", scripts: { "test:coverage": "mkdir -p coverage && echo ok > coverage/lcov.info" } })
+    );
+
+    const result = (await run(createCrewTools(ctx).sonarGate, { taskId: "t1", commit: "abc123" })) as GateResult;
+
+    expect(result.state).toBe("OK");
+    expect(existsSync(join(repair, "coverage", "lcov.info"))).toBe(true);
+    expect(readFileSync(scannerLog, "utf8")).toContain("HAS_COVERAGE");
+  });
+
   it("fails closed when the scan fails: no analysis means no proof", async () => {
     const scanner = join(mkdtempSync(join(tmpdir(), "ck-scanner-")), "scanner.sh");
     writeFileSync(scanner, "#!/bin/sh\nexit 3\n", { mode: 0o755 });

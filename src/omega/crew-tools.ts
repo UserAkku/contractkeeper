@@ -359,6 +359,27 @@ export function createCrewTools(ctx: CrewContext) {
     }
   });
 
+
+/**
+ * Produce the coverage report the gate reads, in the worktree being scanned.
+ * Returns null when the project has no coverage script, so a repository that
+ * does not measure coverage is not forced to.
+ */
+async function runCoverage(worktree: string): Promise<{ code: number; durationMs: number } | null> {
+  const manifest = join(worktree, "package.json");
+  if (!existsSync(manifest)) return null;
+  let scripts: Record<string, string> | undefined;
+  try {
+    scripts = (JSON.parse(readFileSync(manifest, "utf8")) as { scripts?: Record<string, string> }).scripts;
+  } catch {
+    return null;
+  }
+  if (!scripts?.["test:coverage"]) return null;
+  const startedAt = Date.now();
+  const result = await run("npm", ["run", "test:coverage"], worktree, 300000);
+  return { code: result.code ?? -1, durationMs: Date.now() - startedAt };
+}
+
   const sonarGate = tool({
     name: "sonar_gate",
     description: "Read the SonarQube quality gate for the repaired commit. Fails closed when there is no analysis for that commit.",
@@ -376,6 +397,14 @@ export function createCrewTools(ctx: CrewContext) {
       const scanner = ctx.config.sonar?.scannerCmd ?? null;
       const repairWorktree = join(ctx.workRoot, taskId, "repair");
       if (scanner && existsSync(repairWorktree)) {
+        // The gate measures coverage on new code, and the repair worktree is a
+        // separate directory: without its own report every repaired line counts
+        // as uncovered and the gate fails on 0%. The regression step runs the
+        // suite without coverage, so the report is produced here, once.
+        const coverage = await runCoverage(repairWorktree);
+        if (coverage) {
+          ctx.log.write({ event: "verification.coverage_report", taskId, exitCode: coverage.code, durationMs: coverage.durationMs });
+        }
         const clearedLock = clearStaleScannerLock(repairWorktree);
         if (clearedLock) {
           ctx.log.write({ event: "verification.sonar_lock_cleared", taskId, path: clearedLock });
