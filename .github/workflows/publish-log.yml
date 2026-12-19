@@ -1,0 +1,59 @@
+name: Publish a shift log
+
+# The night shift's log lives in the run's artifact. When a run is cited as
+# evidence, its log belongs in the repository so a reader does not need a
+# GitHub login to open it. This downloads one run's evidence artifact with the
+# repository's own token and commits the log and morning report to main.
+#
+# Used once, for run 50433377308, and reusable for any later run.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The Actions run id whose artifact to publish"
+        default: "50433377308"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the run's evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: night-shift-${{ inputs.run_id }}
+          path: /tmp/evidence
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy the log and the morning report into runs/
+        run: |
+          set -e
+          ls -la /tmp/evidence/runs || true
+          mkdir -p "runs/shift-${{ inputs.run_id }}"
+          cp "/tmp/evidence/runs/shift-${{ inputs.run_id }}.jsonl" "runs/shift-${{ inputs.run_id }}.jsonl"
+          cp "/tmp/evidence/runs/shift-${{ inputs.run_id }}/morning-report.md" "runs/shift-${{ inputs.run_id }}/morning-report.md"
+          cp "/tmp/evidence/runs/shift-${{ inputs.run_id }}/morning-report.html" "runs/shift-${{ inputs.run_id }}/morning-report.html"
+          cp /tmp/evidence/runs/supervisor.log "runs/shift-${{ inputs.run_id }}/supervisor.log" || true
+          wc -l "runs/shift-${{ inputs.run_id }}.jsonl"
+
+      - name: Verify the chain before committing it
+        run: |
+          npm ci
+          npx tsx src/cli.ts verify-log --path "runs/shift-${{ inputs.run_id }}.jsonl"
+
+      - name: Commit it
+        run: |
+          git config user.name "ContractKeeper"
+          git config user.email "contractkeeper@users.noreply.github.com"
+          git add -f "runs/shift-${{ inputs.run_id }}.jsonl" "runs/shift-${{ inputs.run_id }}"
+          git commit -m "chore(runs): the night shift log for run ${{ inputs.run_id }}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
