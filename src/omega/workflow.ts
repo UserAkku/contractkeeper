@@ -86,6 +86,15 @@ export function buildWorkflow(): AgentWorkflow {
         config: { tool: "sonar_gate", arguments: { taskId: "{{input.taskId}}", commit: "{{nodes.repair.content.commit}}" } }
       },
       {
+        id: "remediate",
+        kind: "tool",
+        label: "Remediation cycle: findings to scoped correction to fresh gate",
+        config: {
+          tool: "sonar_remediate",
+          arguments: { taskId: "{{input.taskId}}", commit: "{{nodes.repair.content.commit}}" }
+        }
+      },
+      {
         id: "audit_packet",
         kind: "tool",
         label: "Assemble the audit packet from evidence",
@@ -149,7 +158,18 @@ export function buildWorkflow(): AgentWorkflow {
       { id: "e8", source: "engineer_parse", target: "repair" },
       { id: "e9", source: "repair", target: "regression" },
       { id: "e10", source: "regression", target: "sonar" },
-      { id: "e11", source: "sonar", target: "audit_packet" },
+      // A failing gate is not the end of the task: the findings are turned into a
+      // scoped correction and the gate is asked again for the new commit. A gate
+      // that already passes goes straight on to the audit packet.
+      {
+        id: "e11",
+        source: "sonar",
+        target: "remediate",
+        kind: "branch",
+        condition: { path: "output.content.state", equals: "ERROR" }
+      },
+      { id: "e11b", source: "sonar", target: "audit_packet", kind: "fallback" },
+      { id: "e11c", source: "remediate", target: "audit_packet" },
       { id: "e12", source: "audit_packet", target: "auditor" },
       { id: "e13", source: "auditor", target: "auditor_parse" },
       { id: "e14", source: "auditor_parse", target: "acceptance" },

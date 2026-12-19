@@ -19,7 +19,9 @@ import { evaluateAcceptance, type AcceptanceInput } from "../verification/accept
 import { evaluateGitDiff, loadPolicy } from "../verification/diff-policy.js";
 import { loadContract, loadScenarios, runProbes, startApiFrom, hashFile, type ProbeRun } from "../tools/probes.js";
 import { runTirion } from "../tools/tirion.js";
-import { clearStaleScannerLock } from "../tools/sonar.js";
+import { clearStaleScannerLock, type GateState, type GateResult } from "../tools/sonar.js";
+import { runRemediationCycle } from "../verification/cycle.js";
+import { type GateFinding, type GateSnapshot, type RemediationPolicy } from "../verification/remediation.js";
 import { publishPullRequest, deterministicBranch } from "../publish/publisher.js";
 import type { GithubClient } from "../tools/github.js";
 import type { SonarClient } from "../tools/sonar.js";
@@ -265,8 +267,8 @@ export function createCrewTools(ctx: CrewContext) {
   const tirionRepair = tool({
     name: "tirion_repair",
     description: "Hand the Repair Engineer's instruction to Tirion in an isolated worktree, then capture the patch it produced.",
-    inputSchema: { taskId: "string", instruction: "string", restores: "string", keeps: "string" },
-    execute: async ({ taskId, instruction, restores, keeps }: { taskId: string; instruction: string; restores: string; keeps: string }) => {
+    inputSchema: { taskId: "string", instruction: "string", restores: "string", keeps: "string", scope: "string" },
+    execute: async ({ taskId, instruction, restores, keeps, scope }: { taskId: string; instruction: string; restores: string; keeps: string; scope?: string }) => {
       const task = requireTask(ctx, taskId);
       const previous = ctx.store.getSteps(taskId).filter((step) => step.step.startsWith("tirion_repair_")).length;
       const attempt = previous + 1;
@@ -295,7 +297,7 @@ export function createCrewTools(ctx: CrewContext) {
           : "",
         "",
         "Constraints, non-negotiable:",
-        "- Only edit files under examples/catalog-api/.",
+        `- Only edit files under ${scope ?? "examples/catalog-api/"}.`,
         "- Keep the new behaviour working while restoring the released contract.",
         `- Restore: ${restores}`,
         `- Must keep working: ${keeps}`,
@@ -558,6 +560,61 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
     }
   });
 
+  const sonarRemediate = tool({
+    name: "sonar_remediate",
+    description: "When the gate fails for the repaired commit, turn the findings into a scoped correction, re-run the suite and ask for a fresh analysis of the new commit.",
+    inputSchema: { taskId: "string", commit: "string" },
+    execute: async ({ taskId, commit }: { taskId: string; commit: string }) => {
+      const bundle = evidence(ctx, taskId);
+      const stored = bundle.read<{ state: GateState; analysisId: string | null; analysedCommit: string | null }>("sonar");
+      const before = {
+        state: stored?.state ?? "UNKNOWN",
+        analysisId: stored?.analysisId ?? null,
+        commit: stored?.analysedCommit ?? commit
+      };
+      if (!ctx.sonar) {
+        return { attempted: false, reason: "there is no Sonar client to ask", before, after: null, steps: [] };
+      }
+      const sonar = ctx.sonar;
+      // Omega types a tool's execute with a runtime context second argument; the
+      // crew calls its own tools with the input alone, so the call goes through
+      // one narrow signature instead of a cast at every call site.
+      const call = async <T>(fn: unknown, input: Record<string, string>): Promise<T> =>
+        (fn as (i: Record<string, string>) => Promise<T>)(input);
+      const result = await runRemediationCycle({
+        commit: before.commit,
+        policy: { maxAttempts: 1, allowedPaths: ["src/", "examples/catalog-api/"] },
+        host: ctx.config.sonar?.host ?? "",
+        projectKey: ctx.config.sonar?.projectKey ?? "",
+        deps: {
+          gateFor: async () => before,
+          findings: () => sonar.issuesNewCode(),
+          repair: async (instruction: string) => {
+            const repaired = await call<{ ok: boolean; commit: string }>(tirionRepair.execute, {
+              taskId,
+              instruction,
+              restores: "the released contract",
+              keeps: "the behaviour the task asked for",
+              scope: "the files named in the instruction"
+            });
+            return { ok: repaired.ok, commit: repaired.commit };
+          },
+          regress: async () => {
+            const regression = await call<{ testsExitCode: number; probesOk: boolean }>(runRegression.execute, { taskId });
+            return { testsExitCode: regression.testsExitCode, probesOk: regression.probesOk };
+          },
+          rescan: async (repairedCommit: string) => {
+            const gate = await call<GateResult>(sonarGate.execute, { taskId, commit: repairedCommit });
+            return { state: gate.state, analysisId: gate.analysisId, commit: gate.analysedCommit ?? repairedCommit };
+          }
+        }
+      });
+      bundle.write("remediation", result);
+      ctx.log.write({ event: "remediation.cycle", taskId, attempted: result.attempted, reason: result.reason, before: result.before, after: result.after, repairedCommit: result.repairedCommit, steps: result.steps });
+      return result;
+    }
+  });
+
   const acceptance = tool({
     name: "acceptance",
     description: "Apply the seven-condition acceptance policy to the stored evidence and return the decision.",
@@ -735,8 +792,10 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
         sonarUrl,
         shiftId: task.shiftId
       });
+      const remediation = bundle.read<{ section?: string }>("remediation");
+      const finalBody = remediation?.section && remediation.section.trim() !== "" ? `${body}\n\n${remediation.section}` : body;
       const title = `ContractKeeper: restore ${String(scout.expectedField ?? "the released contract")} on ${String(scout.endpoint ?? "the API")}`;
-      return { title, body, sonarUrl, commit: patch.commit };
+      return { title, body: finalBody, sonarUrl, commit: patch.commit };
     }
   });
 
@@ -816,7 +875,7 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
     }
   });
 
-  return { probeCandidate, parseScout, parseEngineer, parseAuditor, tirionRepair, runRegression, sonarGate, auditPacket, acceptance, composePr, publish };
+  return { probeCandidate, parseScout, parseEngineer, parseAuditor, tirionRepair, runRegression, sonarGate, sonarRemediate, auditPacket, acceptance, composePr, publish };
 }
 
 export function buildPullRequestBody(input: {
