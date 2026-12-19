@@ -294,6 +294,17 @@ injected function, so both are tested with fakes rather than argued about:
 gets one remediation attempt per task, and the paths it may touch are the
 planner's, not the worker's, to choose.
 
+**A worked example, from this repository.** The first version of
+`src/verification/remediation.ts` sorted the files a correction may touch with
+the default array sort. Sonar's gate failed the commit on
+`new_reliability_rating` 4 against a threshold of 1: one **CRITICAL** bug,
+`typescript:S2871`, on that line - the default comparator sorts by UTF-16 code
+unit, so `src/Z.ts` would come before `src/a.ts` and the instruction would list
+the files in an order no reader expects. The fix is one comparator,
+`(a, b) => a.localeCompare(b)`, and a comment saying why it is not the default.
+The gate caught the code that implements the gate, on the commit that added it,
+and the next analysis went green: new coverage 87.8%, all six conditions OK.
+
 ### What it needs from you
 
 | what | why | without it |
