@@ -77,6 +77,11 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
           CK_SHIFT_ID: shift-${{ github.run_id }}
+          # Tirion's own provider and model. CK_MODEL does not configure these:
+          # without them Tirion resolves its default provider (openai) and fails
+          # with "no provider is configured" before editing anything.
+          TIRION_BUILD_PROVIDER_PROFILE: google
+          TIRION_BUILD_BASE_MODEL: gemini-3.5-flash-lite
         run: |
           bash scripts/supervise.sh --hours "${{ inputs.hours }}" --poll-seconds "${{ inputs.poll_seconds }}"
 
