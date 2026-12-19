@@ -49,6 +49,29 @@ describe("catalog api", () => {
     expect(body.id).toBe("o-5001");
   });
 
+  it("reports health", async () => {
+    const res = await fetch(`${base}/health`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { status: string }).status).toBe("ok");
+  });
+
+  it("rejects a method it does not serve", async () => {
+    const res = await fetch(`${base}/api/products`, { method: "POST" });
+    expect(res.status).toBe(405);
+    expect(((await res.json()) as { error: string }).error).toBe("method_not_allowed");
+  });
+
+  it("answers 404 for a product that is not there", async () => {
+    const res = await fetch(`${base}/api/products/p-9999`);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe("not_found");
+  });
+
+  it("answers 404 for an order that is not there", async () => {
+    const res = await fetch(`${base}/api/orders/o-9999`);
+    expect(res.status).toBe(404);
+  });
+
   it("rejects unknown paths", async () => {
     const res = await fetch(`${base}/api/nope`);
     expect(res.status).toBe(404);
