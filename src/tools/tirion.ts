@@ -14,6 +14,7 @@
  * which is what the Auditor and the diff policy inspect.
  */
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -47,6 +48,22 @@ export interface TirionRunResult {
   readonly argv: readonly string[];
 }
 
+/**
+ * Resolve the worker binary against a fixed list of directories instead of
+ * letting the child inherit whatever `PATH` happens to contain. The operator
+ * still chooses the binary (TIRION_BIN); this only decides where a bare name is
+ * looked up, so an inherited or attacker-writable PATH cannot redirect it.
+ */
+export function resolveBinary(bin: string, home = process.env.HOME ?? ""): string {
+  if (bin.includes("/")) return bin;
+  const fixed = ["/usr/local/bin", "/usr/bin", "/bin", `${home}/.local/bin`];
+  for (const dir of fixed) {
+    const candidate = join(dir, bin);
+    if (existsSync(candidate)) return candidate;
+  }
+  return bin;
+}
+
 export function buildTirionArgs(options: TirionRunOptions): string[] {
   const args = [
     "--prompt",
@@ -77,7 +94,7 @@ export async function runTirion(options: TirionRunOptions): Promise<TirionRunRes
   const env: NodeJS.ProcessEnv = { ...process.env, ...options.env, TIRION_NO_UPDATE_CHECK: "1" };
 
   return new Promise<TirionRunResult>((resolve) => {
-    const child = spawn(options.bin, argv, {
+    const child = spawn(resolveBinary(options.bin), argv, {
       cwd: options.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],

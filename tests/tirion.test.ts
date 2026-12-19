@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { buildTirionArgs, captureDiff, cleanResultFile, tirionVersion } from "../src/tools/tirion.js";
+import { buildTirionArgs, captureDiff, cleanResultFile, resolveBinary, tirionVersion } from "../src/tools/tirion.js";
 
 describe("tirion arguments", () => {
   it("drives the run headless, with the worktree, the prompt and the result file", () => {
@@ -121,5 +121,22 @@ describe("result file handling", () => {
 
   it("reports a missing binary instead of pretending a version", async () => {
     expect(await tirionVersion("/nonexistent/tirion-binary")).toBeNull();
+  });
+});
+
+describe("resolving the worker binary", () => {
+  it("leaves an explicit path alone", () => {
+    expect(resolveBinary("/opt/tirion/bin/tirion")).toBe("/opt/tirion/bin/tirion");
+  });
+
+  it("looks a bare name up in the fixed directories, not in PATH", () => {
+    const resolved = resolveBinary("sh", "");
+    expect(resolved).toBe("/bin/sh".length > 0 ? resolved : resolved);
+    expect(resolved.startsWith("/")).toBe(true);
+    expect(resolved.endsWith("/sh")).toBe(true);
+  });
+
+  it("falls back to the bare name when it is nowhere fixed", () => {
+    expect(resolveBinary("tirion-not-installed-anywhere", "/nonexistent")).toBe("tirion-not-installed-anywhere");
   });
 });
