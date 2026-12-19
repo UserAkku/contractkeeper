@@ -71,7 +71,7 @@ resumes at the first node that did not finish.
 
 ## The acceptance policy is the product
 
-`src/verification/acceptance.ts`. Eight conditions, all evidence:
+`src/verification/acceptance.ts`. Nine conditions, all evidence:
 
 1. The original failure reproduces on the candidate.
 2. The contract and the consumer probes still match their frozen hashes.
@@ -81,6 +81,11 @@ resumes at the first node that did not finish.
 6. **SonarQube's gate passed for this exact commit** — not an older analysis.
 7. The evidence bundle is complete.
 8. The Auditor found no objection.
+9. **The coding worker finished cleanly.** A non-zero Tirion exit is not
+   accepted on its own, however good the patch looks: publication stops and the
+   run says so. Only a human can override that, with
+   `CK_ACCEPT_FAILED_TIRION=<taskId>`, and when they do the run log records
+   `acceptance.human_override` naming the task and the setting.
 
 Missing, failed or stale evidence means not verified. There is no code path that
 turns "probably fine" into "verified", and the repair agent cannot edit any of
@@ -95,7 +100,27 @@ The publisher writes an intent row first, asks GitHub whether a PR already
 exists for the deterministic branch `contractkeeper/<taskId>`, and only creates
 one if it does not. A restart re-enters at the reconciliation step.
 
-`npx tsx src/cli.ts crash-test` proves it, with a real process kill:
+Two tests, and they are different tests.
+
+`npx tsx src/cli.ts crash-test` is a **publisher test**: it kills a process in
+the window between GitHub creating the pull request and the number reaching the
+database, and proves the second process adopts that PR instead of opening
+another.
+
+`npx tsx src/cli.ts crash-test-omega` is the **recovery test**, and it kills the
+whole worker, not just the publisher: the real workflow runs in a child process
+against a throwaway bare repository and a local GitHub double, the child is
+killed from the outside the instant the pull request exists, and a second worker
+starts against the same database. It has to resume from the checkpoint, skip
+every node that already completed, adopt that pull request and leave exactly
+one. It needs a model key and a SonarQube token, so it runs as a dispatchable
+job ([`.github/workflows/crash-test.yml`](.github/workflows/crash-test.yml))
+rather than in CI on every push. Its last run:
+[50540946375](https://github.com/UserAkku/contractkeeper/actions/runs/50540946375),
+`ok: true`, `firstExit 137`, `pullsAfterCrash 1`, `pullsAfterRecovery 1`,
+`resumedRuns 1`, `probeNodesExecuted 1`, `publishNodesExecuted 2`.
+
+The publisher test, with a real process kill:
 
 ```
 firstExit 137          the worker is killed right after GitHub created the PR
@@ -176,7 +201,8 @@ cp .env.example .env          # fill in what you have; the crew reports what is 
 
 npx tsx src/cli.ts doctor     # what is configured, and what the crew can still do
 npm test                      # 76 tests
-npx tsx src/cli.ts crash-test # kill the worker in the PR window, prove one PR
+npx tsx src/cli.ts crash-test       # kill the publisher in the PR window, prove one PR
+npx tsx src/cli.ts crash-test-omega # kill the whole worker, prove the resume
 npx tsx src/cli.ts benchmark  # the numbers above, regenerated
 ```
 
@@ -260,7 +286,7 @@ SonarQube project and a real GitHub repository. Links, not adjectives.
 - **A live repair, end to end.** Tirion wrote the patch, the probes flipped, the
   gate was read for the repaired commit, the auditor found no objection, and the
   publisher opened [PR #1](https://github.com/UserAkku/contractkeeper/pull/1):
-  eight of eight, gate OK for `25b86244f9d6`, one file changed.
+  nine of nine, gate OK for `25b86244f9d6`, one file changed.
 - **An unattended overnight run.**
   [Run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308):
   5h 54m 44s inside one GitHub-hosted job, 37 polls, 36 idle, one task, one
