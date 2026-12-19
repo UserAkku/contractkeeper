@@ -27,6 +27,8 @@ export interface SonarConfig {
   readonly gateTimeoutSeconds: number;
   /** Scanner command used to produce the analysis for the repaired commit before the gate is read. */
   readonly scannerCmd: string | null;
+  /** Sonar branch to scan and read. Empty means the project's default branch. */
+  readonly branch: string | null;
 }
 
 export interface Config {
@@ -100,7 +102,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           token: sonarToken,
           projectKey: sonarProject,
           gateTimeoutSeconds: Number(optional(env, "SONAR_GATE_TIMEOUT_SECONDS") ?? "600"),
-          scannerCmd: optional(env, "SONAR_SCANNER_CMD") ?? null
+          scannerCmd: optional(env, "SONAR_SCANNER_CMD") ?? null,
+          branch: optional(env, "SONAR_BRANCH") ?? null
         }
       : null;
 

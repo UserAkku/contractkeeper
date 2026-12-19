@@ -51,3 +51,13 @@ describe("model base urls", () => {
     expect(() => resolveBaseUrl({ model: "unknown:x", apiKey: "k" })).toThrow(/No default API base URL/);
   });
 });
+
+describe("sonar branch", () => {
+  it("reads SONAR_BRANCH so a test's analysis cannot land on the default branch", async () => {
+    const { loadConfig } = await import("../src/config.js");
+    const base = { SONAR_TOKEN: "t", SONAR_PROJECT_KEY: "p" };
+    expect(loadConfig(base).sonar?.branch).toBeNull();
+    const config = loadConfig({ ...base, SONAR_BRANCH: "crash-test" });
+    expect(config.sonar?.branch).toBe("crash-test");
+  });
+});

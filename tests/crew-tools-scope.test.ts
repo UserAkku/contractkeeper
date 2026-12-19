@@ -66,7 +66,7 @@ function harness() {
     tirionBin: "tirion",
     tirionTimeoutSeconds: 1,
     github: null,
-    sonar: { host: "https://sonarcloud.io", token: "t", projectKey: "p", gateTimeoutSeconds: 1, scannerCmd: null },
+    sonar: { host: "https://sonarcloud.io", token: "t", projectKey: "p", gateTimeoutSeconds: 1, scannerCmd: null, branch: null },
     dbPath: join(dir, "test.db"),
     logDir: dir,
     workDir: workRoot,

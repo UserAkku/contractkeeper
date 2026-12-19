@@ -12,6 +12,12 @@ export interface SonarOptions {
   readonly host: string;
   readonly token: string;
   readonly projectKey: string;
+  /**
+   * The Sonar branch this client works on. Empty means the project's default
+   * branch. A test that scans a throwaway worktree sets one, so its analysis
+   * never lands on main and moves the dashboard off the commit CI scanned.
+   */
+  readonly branch?: string | null;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -42,12 +48,14 @@ export class SonarClient {
   private readonly host: string;
   private readonly token: string;
   private readonly projectKey: string;
+  private readonly branch: string | null;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: SonarOptions) {
     this.host = options.host.replace(/\/+$/, "");
     this.token = options.token;
     this.projectKey = options.projectKey;
+    this.branch = options.branch ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -73,7 +81,7 @@ export class SonarClient {
   async findAnalysisForCommit(commit: string): Promise<AnalysisRef | null> {
     const { status, data } = await this.get<{ analyses: { key: string; revision?: string; date?: string }[] }>(
       "/api/project_analyses/search",
-      { project: this.projectKey, ps: "20" }
+      this.branch ? { project: this.projectKey, branch: this.branch, ps: "20" } : { project: this.projectKey, ps: "20" }
     );
     if (status >= 300 || !data) return null;
     for (const analysis of data.analyses) {

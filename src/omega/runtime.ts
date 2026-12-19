@@ -71,7 +71,12 @@ export function createCrewRuntime(options: CrewRuntimeOptions): CrewRuntime {
     ? new GithubClient({ token: config.github.token, repository: config.github.repository, apiBase: config.github.apiBase })
     : null;
   const sonar = config.sonar
-    ? new SonarClient({ host: config.sonar.host, token: config.sonar.token, projectKey: config.sonar.projectKey })
+    ? new SonarClient({
+        host: config.sonar.host,
+        token: config.sonar.token,
+        projectKey: config.sonar.projectKey,
+        branch: config.sonar.branch
+      })
     : null;
 
   const ctx: CrewContext = {
