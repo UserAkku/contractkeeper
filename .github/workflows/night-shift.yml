@@ -63,6 +63,9 @@ jobs:
           unzip -q /tmp/sonar-scanner.zip -d "$HOME"
           mv "$HOME/sonar-scanner-6.2.1.4610-linux-x64" "$HOME/sonar-scanner"
           echo "$HOME/sonar-scanner/bin" >> "$GITHUB_PATH"
+          # The crew spawns the scanner itself, so the path has to be the real
+          # expanded one. github.workspace/../sonar-scanner is not where it lands.
+          echo "SONAR_SCANNER_CMD=$HOME/sonar-scanner/bin/sonar-scanner" >> "$GITHUB_ENV"
 
       - name: Run the shift
         env:
@@ -70,7 +73,6 @@ jobs:
           CK_MODEL_API_KEY: ${{ secrets.CK_MODEL_API_KEY }}
           CK_MODEL_FALLBACK: ${{ vars.CK_MODEL_FALLBACK }}
           CK_MODEL_FALLBACK_API_KEY: ${{ secrets.CK_MODEL_FALLBACK_API_KEY }}
-          SONAR_SCANNER_CMD: ${{ github.workspace }}/../sonar-scanner/bin/sonar-scanner
           TIRION_BIN: tirion
           GITHUB_TOKEN: ${{ secrets.GH_PAT }}
           GITHUB_REPOSITORY: ${{ github.repository }}
