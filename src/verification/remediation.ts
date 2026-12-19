@@ -73,7 +73,11 @@ export function planRemediation(input: {
   for (const finding of input.findings) {
     uniqueComponentsSet.add(finding.component);
   }
-  const files = Array.from(uniqueComponentsSet).sort();
+  // localeCompare rather than the default comparator: the default sorts by
+  // UTF-16 code unit, which puts "src/Z.ts" before "src/a.ts". Sonar flags it as
+  // a reliability bug (typescript:S2871) and it is one - the instruction's order
+  // would not match what a reader expects.
+  const files = Array.from(uniqueComponentsSet).sort((a, b) => a.localeCompare(b));
 
   // Check path-aware prefix matching
   for (const comp of files) {
