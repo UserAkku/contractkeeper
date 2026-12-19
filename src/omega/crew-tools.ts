@@ -569,7 +569,7 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
       const after = bundle.read<{ ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string }>("probe_after");
       const regression = bundle.read<{ testsExitCode: number; probes: { ok: boolean; failing: string[]; results: unknown[]; baseUrl: string; startedAt: string; endedAt: string } }>("regression");
       const sonar = bundle.read<{ state: "OK" | "ERROR" | "NONE" | "UNKNOWN"; analysedCommit: string | null; analysisId: string | null; detail: string }>("sonar");
-      const patch = bundle.read<{ commit: string; ok?: boolean; failure?: string | null; tirion?: { stderrTail?: string } }>("patch");
+      const patch = bundle.read<{ commit: string; ok?: boolean; failure?: string | null; tirion?: { ok?: boolean; exitCode?: number | null; stderrTail?: string } }>("patch");
       const auditor = bundle.read<{ verdict: "VERIFIED" | "RETRY" | "BLOCKED" | "NEEDS_HUMAN" }>("auditor");
 
       const worktree = join(ctx.workRoot, taskId, "repair");
@@ -589,10 +589,16 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
 
       const probesAfter = (regression?.probes ?? after ?? null) as ProbeRun | null;
 
-      const workerOk = patch !== null && patch.ok !== false;
-      const workerExit = (patch as { tirion?: { exitCode?: number | null } } | null)?.tirion?.exitCode ?? null;
+      // The repair writes its verdict under tirion: { ok, exitCode }. Reading a
+      // top-level patch.ok meant a failed worker looked clean, because the field
+      // did not exist and "not false" read as fine. A missing verdict is not
+      // evidence of a clean finish either: the ninth condition needs the field.
+      const workerOk = patch !== null && (patch.tirion?.ok ?? patch.ok) === true;
+      const workerExit = patch?.tirion?.exitCode ?? null;
+      // A human override names the task it is for. There is no global switch:
+      // one that accepted every task is exactly what this product refuses.
       const overrideSetting = ctx.config.acceptFailedTirion;
-      const humanOverride = overrideSetting !== null && (overrideSetting === "1" || overrideSetting === taskId);
+      const humanOverride = overrideSetting !== null && overrideSetting === taskId;
       if (humanOverride && !workerOk) {
         ctx.log.write({
           event: "acceptance.human_override",
@@ -636,7 +642,7 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
 
       const evaluated = evaluateAcceptance(input);
       const result = { ...evaluated };
-      if (patch && patch.ok === false) {
+      if (patch && (patch.tirion?.ok ?? patch.ok) === false) {
         const why = (patch.failure ?? patch.tirion?.stderrTail ?? "")
           .split("\n")
           .filter((line) => line.trim() !== "")
