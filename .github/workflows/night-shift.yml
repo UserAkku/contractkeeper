@@ -86,6 +86,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          # A repair analysis lands on this branch, never on main, so the shift
+          # can never overwrite the analysis the dashboard and CI read.
+          SONAR_BRANCH: night-shift
           CK_SHIFT_ID: shift-${{ github.run_id }}
           # Tirion's own provider and model. CK_MODEL does not configure these:
           # without them Tirion resolves its default provider (openai) and fails
@@ -171,6 +174,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          # A repair analysis lands on this branch, never on main, so the shift
+          # can never overwrite the analysis the dashboard and CI read.
+          SONAR_BRANCH: night-shift
           CK_SHIFT_ID: shift-${{ github.run_id }}
           TIRION_BUILD_PROVIDER_PROFILE: google
           TIRION_BUILD_BASE_MODEL: gemini-3.5-flash-lite
