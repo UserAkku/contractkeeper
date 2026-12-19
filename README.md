@@ -178,11 +178,20 @@ keeps logging while there is nothing to do. Idle polls are logged as idle.
   its last line). A single GitHub-hosted job cannot exceed six hours, so the
   rules' "at least six hours in a row" needs the two legs; the timestamps are
   still GitHub's, not ours.
-- The first run, 19 December 2026, is
-  [run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308):
-  5h 54m 44s, 37 polls, 36 of them idle, one task, one verified repair, published
-  as [PR #2](https://github.com/UserAkku/contractkeeper/pull/2), 109 log lines,
-  chain verified. Its log is committed at `runs/shift-50433377308.jsonl`.
+- **This is the run that satisfies the six-hour rule**:
+  [run 50488602527](https://github.com/UserAkku/contractkeeper/actions/runs/50488602527),
+  19 December 2026. One continuous shift, 6h 45m 39s of shift time across the two
+  legs, GitHub's own timestamps throughout. 41 polls, 40 of them idle, one task,
+  one verified repair published as [PR #3](https://github.com/UserAkku/contractkeeper/pull/3),
+  116 log lines, `verify-log` says `{"ok": true, "lines": 116}`. The log, the
+  morning report and the supervisor log are committed at
+  `runs/shift-50488602527/`. The shift is longer than 6h36m because the loop
+  sleeps ten minutes between polls, so a leg can finish up to one interval past
+  its deadline.
+- The first attempt, [run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308),
+  ended short at 5h 54m 44s: a single job cannot exceed six hours, and the
+  workflow at that point had one leg. Its log is kept at
+  `runs/shift-50433377308.jsonl` as the history.
 - `scripts/supervise.sh` restarts the worker if it dies; every restart lands in
   `runs/supervisor.log`.
 - `runs/<shiftId>.jsonl` is append-only and hash-chained. `verify-log` checks it.
@@ -287,13 +296,15 @@ SonarQube project and a real GitHub repository. Links, not adjectives.
   gate was read for the repaired commit, the auditor found no objection, and the
   publisher opened [PR #1](https://github.com/UserAkku/contractkeeper/pull/1):
   nine of nine, gate OK for `25b86244f9d6`, one file changed.
-- **An unattended overnight run.**
-  [Run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308):
-  5h 54m 44s inside one GitHub-hosted job, 37 polls, 36 idle, one task, one
-  verified repair published as [PR #2](https://github.com/UserAkku/contractkeeper/pull/2),
-  109 log lines, `verify-log` says `{"ok": true, "lines": 109}`. The log is
-  committed at `runs/shift-50433377308.jsonl`, and the workflow now chains two
-  jobs to clear six hours in one continuous shift.
+- **An unattended overnight run, over six hours in one shift.**
+  [Run 50488602527](https://github.com/UserAkku/contractkeeper/actions/runs/50488602527):
+  6h 45m 39s across two chained legs of one shift, 41 polls, 40 idle, one task,
+  one verified repair published as [PR #3](https://github.com/UserAkku/contractkeeper/pull/3),
+  116 log lines, `verify-log` says `{"ok": true, "lines": 116}`. The log and the
+  morning report are committed at `runs/shift-50488602527/`. The first attempt,
+  [run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308),
+  ended short at 5h 54m 44s and is kept as the history that led to the chained
+  workflow.
 - **A live SonarQube analysis and gate** for each repaired commit, in
   [the project](https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper),
   plus the same scan and gate in CI on every push.
