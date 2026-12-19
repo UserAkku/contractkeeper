@@ -345,8 +345,13 @@ See `docs/SECURITY.md`.
   primary answers with a rate limit or quota error.
 - **SonarQube Cloud** is the acceptance gate, not an AI tool, and it is named
   here so the list is complete.
-- The repository itself was written with an AI coding assistant, directed and
-  reviewed by me.
+- The repository itself was written with an AI coding assistant working in the
+  editor under my direction. It wrote the code, the tests and most of the prose;
+  I set the design, made every decision about what the product does, and reviewed
+  each change. Every number and claim in this README was checked against a run
+  log, an artifact or an API response before it was written down, and where the
+  data disagreed with the text the text was corrected - the benchmark table and
+  the acceptance count both changed that way.
 
 ## Licence
 
