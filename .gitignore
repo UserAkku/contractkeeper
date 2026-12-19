@@ -9,6 +9,9 @@ coverage/
 *.db-shm
 runs/*
 !runs/README.md
+# the shift log for a run that is cited as evidence is committed on purpose
+!runs/shift-*.jsonl
+!runs/shift-*/
 .omega/
 .ck-work/
 tmp/

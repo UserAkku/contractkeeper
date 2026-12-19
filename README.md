@@ -138,11 +138,23 @@ reliability, and the repository says so wherever the numbers appear.
 candidates, runs the crew on new ones, resumes anything a crash interrupted, and
 keeps logging while there is nothing to do. Idle polls are logged as idle.
 
-- `.github/workflows/night-shift.yml` runs it for 5h40m inside one GitHub-hosted
-  job (the platform caps a job at six hours), so the timestamp is third-party.
+- `.github/workflows/night-shift.yml` runs it for 6h36m as two sequential jobs
+  that are one shift: same `CK_SHIFT_ID`, same database, same hash-chained log
+  (the second job downloads the first job's `runs/` and resumes the chain from
+  its last line). A single GitHub-hosted job cannot exceed six hours, so the
+  rules' "at least six hours in a row" needs the two legs; the timestamps are
+  still GitHub's, not ours.
+- The first run, 19 December 2026, is
+  [run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308):
+  5h 54m 44s, 37 polls, 36 of them idle, one task, one verified repair, published
+  as [PR #2](https://github.com/UserAkku/contractkeeper/pull/2), 109 log lines,
+  chain verified. Its log is committed at `runs/shift-50433377308.jsonl`.
 - `scripts/supervise.sh` restarts the worker if it dies; every restart lands in
   `runs/supervisor.log`.
 - `runs/<shiftId>.jsonl` is append-only and hash-chained. `verify-log` checks it.
+
+SonarQube Cloud project:
+https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper
 
 Every line carries `ts`, `shiftId`, `taskId`, `event`, `checkpointId` where one
 applies, and the hash of the line before it.
@@ -162,9 +174,10 @@ npx tsx src/cli.ts benchmark  # the numbers above, regenerated
 To work the demo regression end to end:
 
 ```bash
-npx tsx src/cli.ts task --candidate <sha of demo/price-rename> --base main
-npx tsx src/cli.ts report --shift <shiftId>
-open runs/<shiftId>/morning-report.html
+# the demo candidate is branch demo/price-rename-2 at e646fa1f, off main
+npx tsx src/cli.ts task --candidate e646fa1f7464a03e10e6d08d727f0b469c7262d6 --base dfb91efa006db7f3e49bd3ffedd9a7b0226a9cbb
+npx tsx src/cli.ts report --shift shift-20261219T005637
+open runs/shift-20261219T005637/morning-report.html
 ```
 
 ### Model wiring and what the free tiers actually allow
@@ -230,30 +243,37 @@ Two honest caveats about the number this produces:
 
 One model key serves both Omega and Tirion.
 
-## What is real here, and what is not yet
+## What is real here
 
-A real keyless run is checked in at `docs/example-run/`: one shift, one blocked task, 27 log lines, chain verified. It is what the crew does when it cannot prove something, and it is the shape a night produces when the model key or the SonarQube project is missing: work is refused, not invented.
+Everything below was produced by this repository, on a real model, against a real
+SonarQube project and a real GitHub repository. Links, not adjectives.
 
-Real, and reproducible in this repository:
+- **A live repair, end to end.** Tirion wrote the patch, the probes flipped, the
+  gate was read for the repaired commit, the auditor found no objection, and the
+  publisher opened [PR #1](https://github.com/UserAkku/contractkeeper/pull/1):
+  eight of eight, gate OK for `25b86244f9d6`, one file changed.
+- **An unattended overnight run.**
+  [Run 50433377308](https://github.com/UserAkku/contractkeeper/actions/runs/50433377308):
+  5h 54m 44s inside one GitHub-hosted job, 37 polls, 36 idle, one task, one
+  verified repair published as [PR #2](https://github.com/UserAkku/contractkeeper/pull/2),
+  109 log lines, `verify-log` says `{"ok": true, "lines": 109}`. The log is
+  committed at `runs/shift-50433377308.jsonl`, and the workflow now chains two
+  jobs to clear six hours in one continuous shift.
+- **A live SonarQube analysis and gate** for each repaired commit, in
+  [the project](https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper),
+  plus the same scan and gate in CI on every push.
+- **The recorded three-minute demo**, taken from the run that opened PR #1:
+  every beat is real output, the repair beat is real time and cut, with both
+  timestamps on every cut and a line on screen saying it is rendered from the
+  run log.
+- The Omega graph, its checkpoints and its resume path; real HTTP consumer
+  probes against a running build; the acceptance policy and its tests; the crash
+  test with a real process kill; the benchmark numbers above; the morning
+  report, generated only from the database and the run log.
 
-- the Omega graph, checkpoints and resume path (validated by Omega's own
-  `validateAgentWorkflow`, exercised by a keyless run that correctly blocks)
-- real HTTP consumer probes against a running build of a real commit
-- the acceptance policy and its tests
-- the crash test, with a real `SIGKILL`-equivalent exit in the PR window
-- the benchmark numbers above
-- the morning report, generated only from the database and the run log
-
-Not yet, because it needs keys and an account that are not in this repository:
-
-- a live Tirion repair against a real model
-- a live SonarQube analysis and gate for a repaired commit
-- the six-hour GitHub Actions run and its third-party timestamp
-- the recorded three-minute demo
-
-The repository does not pretend otherwise: `doctor` prints exactly which of
-these are configured, and the morning report labels a keyless run as blocked
-with the reason.
+What the repository still does not claim: the gate is Sonar's new-code gate, so
+it says the repair introduced no new debt, not that the repository is clean. The
+benchmark is a small disclosed corpus, and its two misses are named above.
 
 ## Security boundary
 
@@ -266,6 +286,21 @@ with the reason.
 - The quality gate is read, never edited.
 
 See `docs/SECURITY.md`.
+
+## AI tools used
+
+- **Omega** (`@future-agi/omega-core`) orchestrates the three agents and their
+  durable checkpoints.
+- **Tirion** is the coding agent that writes the repair, run headless in a
+  worktree.
+- **Google Gemini 3.5 Flash Lite** on the free tier is the model behind the
+  agents and behind Tirion.
+- **Groq `openai/gpt-oss-120b`** is the configured fallback, used only when the
+  primary answers with a rate limit or quota error.
+- **SonarQube Cloud** is the acceptance gate, not an AI tool, and it is named
+  here so the list is complete.
+- The repository itself was written with an AI coding assistant, directed and
+  reviewed by me.
 
 ## Licence
 
