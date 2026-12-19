@@ -233,7 +233,7 @@ async function benchmark(): Promise<void> {
   console.log(JSON.stringify(result.summary, null, 2));
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const command = process.argv[2] ?? "doctor";
   switch (command) {
     case "doctor":
