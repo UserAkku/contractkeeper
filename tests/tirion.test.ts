@@ -2,7 +2,7 @@
  * The Tirion boundary: the argument vector it is driven with, the diff the crew
  * captures from its worktree, and the result file it leaves behind.
  */
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -59,6 +59,41 @@ describe("diff capture", () => {
     expect(captured.patch).toContain("-one");
     expect(captured.patch).toContain("+two");
     expect(captured.files).toContain("a.txt");
+  });
+
+  it("captures a change the worker staged and never committed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ck-diff3-"));
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("git", ["-C", dir, "config", "user.email", "t@example.com"]);
+    execFileSync("git", ["-C", dir, "config", "user.name", "t"]);
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    execFileSync("git", ["-C", dir, "add", "-A"]);
+    execFileSync("git", ["-C", dir, "commit", "-q", "-m", "base"]);
+    writeFileSync(join(dir, "a.txt"), "two\n");
+    execFileSync("git", ["-C", dir, "add", "a.txt"]);
+
+    const captured = captureDiff(dir);
+    expect(captured.patch).toContain("+two");
+    expect(captured.files).toContain("a.txt");
+  });
+
+  it("captures the change when an ignored node_modules is linked into the worktree", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ck-diff4-"));
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("git", ["-C", dir, "config", "user.email", "t@example.com"]);
+    execFileSync("git", ["-C", dir, "config", "user.name", "t"]);
+    writeFileSync(join(dir, ".gitignore"), "node_modules\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    execFileSync("git", ["-C", dir, "add", "-A"]);
+    execFileSync("git", ["-C", dir, "commit", "-q", "-m", "base"]);
+    mkdirSync(join(dir, "node_modules", "left-pad"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "left-pad", "index.js"), "module.exports = 1;\n");
+    writeFileSync(join(dir, "a.txt"), "two\n");
+
+    const captured = captureDiff(dir);
+    expect(captured.patch).toContain("+two");
+    expect(captured.files).toContain("a.txt");
+    expect(captured.files.some((file) => file.startsWith("node_modules"))).toBe(false);
   });
 
   it("is empty on a clean worktree", () => {
