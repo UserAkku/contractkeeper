@@ -27,6 +27,14 @@ export interface AnalysisRef {
   readonly date: string | null;
 }
 
+export interface SonarIssue {
+  readonly rule: string;      // for example "typescript:S4036"
+  readonly severity: string;  // BLOCKER, CRITICAL, MAJOR, MINOR or INFO
+  readonly component: string; // repository-relative path, for example "src/cli.ts"
+  readonly line: number | null;
+  readonly message: string;
+}
+
 export interface GateCondition {
   readonly metric: string;
   readonly status: string;
@@ -127,6 +135,72 @@ export class SonarClient {
       return { state: "NONE", analysisId: null, analysedCommit: null, conditions: [], detail: `no analysis found for ${commit.slice(0, 12)}` };
     }
     return this.gateForAnalysis(analysis.key, commit);
+  }
+
+  /**
+   * The open findings in the project's new code period on this client's branch.
+   *
+   * The issues endpoint has no per-analysis filter, so these are the branch's
+   * open findings rather than the ones a single analysis produced; the cycle
+   * records which analysis failed separately. A failed query returns an empty
+   * list, which the planner reads as "the analysis named no findings" - never as
+   * a clean gate.
+   */
+  async issuesNewCode(): Promise<readonly SonarIssue[]> {
+    const params: Record<string, string> = {
+      componentKeys: this.projectKey,
+      resolved: "false",
+      inNewCodePeriod: "true",
+      ps: "100"
+    };
+    if (this.branch !== null) {
+      params.branch = this.branch;
+    }
+    const { status, data } = await this.get<{
+      issues?: {
+        rule?: string;
+        severity?: string;
+        component?: string;
+        line?: number;
+        message?: string;
+      }[];
+    }>("/api/issues/search", params);
+
+    if (status >= 300 || !data || !Array.isArray(data.issues)) {
+      return [];
+    }
+
+    const prefix = `${this.projectKey}:`;
+    const issues: SonarIssue[] = data.issues.slice(0, 100).map((issue) => {
+      let comp = issue.component ?? "";
+      if (comp.startsWith(prefix)) {
+        comp = comp.slice(prefix.length);
+      }
+      return {
+        rule: issue.rule ?? "",
+        severity: issue.severity ?? "",
+        component: comp,
+        line: typeof issue.line === "number" ? issue.line : null,
+        message: issue.message ?? ""
+      };
+    });
+
+    issues.sort((a, b) => {
+      if (a.component !== b.component) {
+        return a.component < b.component ? -1 : 1;
+      }
+      if (a.line !== b.line) {
+        if (a.line === null) return 1;
+        if (b.line === null) return -1;
+        return a.line - b.line;
+      }
+      if (a.rule !== b.rule) {
+        return a.rule < b.rule ? -1 : 1;
+      }
+      return 0;
+    });
+
+    return issues;
   }
 
   /**
