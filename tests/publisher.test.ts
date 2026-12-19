@@ -98,4 +98,20 @@ describe("publisher", () => {
     expect(store.getTask("task-1")?.status).toBe("blocked");
     await stub.close();
   });
+
+  it("refuses a pull request that GitHub created on a different commit", async () => {
+    // The same guarantee as the adoption check, on the create path: what GitHub
+    // reports back has to be the commit the evidence certifies.
+    const stub = await startStubGithub({ headSha: "sha-elsewhere" });
+    const { store, log } = harness();
+    const github = new GithubClient({ token: "t", repository: "UserAkku/contractkeeper", apiBase: stub.url });
+    const outcome = await publishPullRequest(
+      { store, github, log },
+      { taskId: "task-1", branch: deterministicBranch("task-1"), headSha: "sha1", title: "t", body: "b", base: "main" }
+    );
+    expect(outcome.published).toBe(false);
+    expect(outcome.reason).toContain("not the certified commit");
+    expect(store.getTask("task-1")?.status).toBe("blocked");
+    await stub.close();
+  });
 });
