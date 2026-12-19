@@ -211,9 +211,9 @@ Two honest caveats about the number this produces:
   repository is clean.
 - Coverage comes from Vitest's lcov report, which the scanner reads
   (`sonar.javascript.lcov.reportPaths`). `src/cli.ts` is excluded from the
-  analysis: it is the process entry point, argument parsing and command dispatch
-  with no policy of its own, exercised end to end by the crash test and by every
-  live run. The gate and its 80% new-code threshold are untouched.
+  analysis because it is the process entry point: argument parsing and command
+  dispatch, no policy of its own. The crash test and every live run exercise it
+  end to end. The gate and its 80% new-code threshold are untouched.
 - The GitHub token the Publisher uses is a **fine-grained personal access
   token, scoped to this one repository (contents and pull requests) and expiring
   in 30 days**. It is a short-lived, single-repo credential on purpose: the
