@@ -95,9 +95,13 @@ export async function runTirion(options: TirionRunOptions): Promise<TirionRunRes
   // passes a scrubbed environment so the worker cannot read credentials it does
   // not need.
   const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), TIRION_NO_UPDATE_CHECK: "1" };
+  // The worker is started from a fixed directory list, not from an inherited
+  // PATH: a bare "tirion" resolves to whatever the caller's PATH happens to
+  // contain, which is how a headless run ended in "spawn tirion EACCES".
+  const bin = resolveBinary(options.bin, env.HOME ?? process.env.HOME ?? "");
 
   return new Promise<TirionRunResult>((resolve) => {
-    const child = spawn(options.bin, argv, {
+    const child = spawn(bin, argv, {
       cwd: options.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
