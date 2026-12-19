@@ -75,4 +75,32 @@ describe("morning report page", () => {
     expect(md).toContain("abc123def456");
     store.close();
   });
+
+  it("lists a task that was still publishing separately from the ones ready for review", async () => {
+    const { mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
+    const { buildMorningReport } = await import("../src/reports/morning-report.js");
+    const { store, log, dir, shiftId, logPath } = harness("report-flight");
+    const evidenceRoot = join(dir, "evidence");
+    mkdirSync(join(evidenceRoot, "task-2"), { recursive: true });
+    writeFileSync(join(evidenceRoot, "task-2", "scout.json"), JSON.stringify({ endpoint: "products.one", expectedField: "priceCents" }));
+    store.createTask({ id: "task-2", shiftId, repo: "r", baseCommit: "b", candidateCommit: "c", contractHash: "h" });
+    store.updateTask("task-2", { status: "publishing" });
+    log.write({ event: "shift.finished", processed: 1, resumed: 0, tasks: 1 });
+
+    const out = buildMorningReport({
+      store,
+      shiftId,
+      logPath,
+      outDir: join(dir, "out"),
+      repoUrl: null,
+      sonarHost: null,
+      sonarProject: null,
+      evidenceRoot
+    });
+    const html = readFileSync(out.htmlPath, "utf8");
+    expect(html).toContain("Still publishing when the shift ended");
+    // Nothing is ready for review, and the page says so rather than implying it is.
+    expect(html).toContain("No repair reached a verified state tonight");
+    store.close();
+  });
 });
