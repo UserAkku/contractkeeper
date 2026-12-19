@@ -1,8 +1,8 @@
 [
   {
     "id": "demo-price-rename",
-    "baseCommit": "32b3689",
-    "candidateCommit": "3100624b2fae9832e9c308af4b54731d73a10ae9",
+    "baseCommit": "db531ebdbb4acc83633e920d663e908b59ce4500",
+    "candidateCommit": "96920d11e955369e15142efb18ecc240770f8b50",
     "note": "The demo regression: priceCents renamed to price on a release candidate branch. The backend's own tests still pass."
   }
 ]
