@@ -109,7 +109,7 @@ function scrubEnv(keep: readonly RegExp[] = []): NodeJS.ProcessEnv {
 }
 
 /** Children that execute candidate code: no worker credential at all. */
-function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(): NodeJS.ProcessEnv {
   return scrubEnv();
 }
 
@@ -118,7 +118,7 @@ function childEnv(): NodeJS.ProcessEnv {
  * SonarQube, so those credentials stay out of its environment even though it is
  * the one child allowed a key.
  */
-function tirionEnv(): NodeJS.ProcessEnv {
+export function tirionEnv(): NodeJS.ProcessEnv {
   return scrubEnv([/^CK_MODEL_API_KEY$/, /^GOOGLE_API_KEY$/, /^GEMINI_API_KEY$/]);
 }
 

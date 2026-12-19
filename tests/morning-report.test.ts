@@ -41,3 +41,38 @@ describe("morning report metrics", () => {
     store.close();
   });
 });
+
+describe("morning report page", () => {
+  it("prints the repair commit, not the patch digest, and says the shift did not finish", async () => {
+    const { writeFileSync, mkdirSync } = await import("node:fs");
+    const { buildMorningReport } = await import("../src/reports/morning-report.js");
+    const { store, log, dir, shiftId, logPath } = harness("report-test");
+    const evidenceRoot = join(dir, "evidence");
+    mkdirSync(join(evidenceRoot, "task-1"), { recursive: true });
+    writeFileSync(join(evidenceRoot, "task-1", "patch.json"), JSON.stringify({ commit: "abc123def4567890", patchHash: "deadbeef" }));
+    writeFileSync(join(evidenceRoot, "task-1", "scout.json"), JSON.stringify({ endpoint: "products.one", expectedField: "priceCents", rationale: "renamed" }));
+    writeFileSync(join(evidenceRoot, "task-1", "acceptance.json"), JSON.stringify({ checks: [{ title: "scope", ok: true, detail: "1 file" }] }));
+    store.createTask({ id: "task-1", shiftId, repo: "r", baseCommit: "b", candidateCommit: "c", contractHash: "h" });
+    store.updateTask("task-1", { status: "verified", prNumber: 1, patchHash: "deadbeef" });
+    log.write({ event: "publish.created", taskId: "task-1", prNumber: 1 });
+
+    const out = buildMorningReport({
+      store,
+      shiftId,
+      logPath,
+      outDir: join(dir, "out"),
+      repoUrl: "https://github.com/o/r",
+      sonarHost: null,
+      sonarProject: null,
+      evidenceRoot
+    });
+    const { readFileSync } = await import("node:fs");
+    const html = readFileSync(out.htmlPath, "utf8");
+    const md = readFileSync(out.markdownPath, "utf8");
+    expect(html).toContain("abc123def456");
+    expect(html).not.toContain("deadbeef");
+    expect(html).toContain("This shift did not finish");
+    expect(md).toContain("abc123def456");
+    store.close();
+  });
+});
