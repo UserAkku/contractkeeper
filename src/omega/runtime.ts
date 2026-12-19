@@ -28,7 +28,10 @@ const BASE_URLS: Record<string, string> = {
   together: "https://api.together.xyz/v1",
   fireworks: "https://api.fireworks.ai/inference/v1",
   cerebras: "https://api.cerebras.ai/v1",
-  xai: "https://api.x.ai/v1"
+  xai: "https://api.x.ai/v1",
+  // Gemini through its OpenAI-compatible surface, which is what the crew's
+  // client speaks.
+  google: "https://generativelanguage.googleapis.com/v1beta/openai"
 };
 
 export function resolveBaseUrl(model: ModelConfig): string {

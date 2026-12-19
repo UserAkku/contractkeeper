@@ -42,3 +42,12 @@ describe("model configuration", () => {
     expect(config.modelFallback?.apiKey).toBe("q-key");
   });
 });
+
+describe("model base urls", () => {
+  it("knows where each supported vendor's OpenAI-compatible endpoint lives", async () => {
+    const { resolveBaseUrl } = await import("../src/omega/runtime.js");
+    expect(resolveBaseUrl({ model: "google:gemini-2.5-flash", apiKey: "k" })).toContain("generativelanguage.googleapis.com");
+    expect(resolveBaseUrl({ model: "groq:openai/gpt-oss-120b", apiKey: "k" })).toContain("api.groq.com");
+    expect(() => resolveBaseUrl({ model: "unknown:x", apiKey: "k" })).toThrow(/No default API base URL/);
+  });
+});
