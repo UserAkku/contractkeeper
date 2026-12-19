@@ -185,20 +185,6 @@ jobs:
         if: always()
         run: npx tsx src/cli.ts verify-log --path "runs/shift-${{ github.run_id }}.jsonl" || true
 
-      - name: Publish the night's log into the repository
-        if: always()
-        run: |
-          git config user.name "ContractKeeper"
-          git config user.email "contractkeeper@users.noreply.github.com"
-          git add -f "runs/shift-${{ github.run_id }}.jsonl" || true
-          git add -f "runs/shift-${{ github.run_id }}" || true
-          if git diff --cached --quiet; then
-            echo "nothing new to publish"
-          else
-            git commit -m "chore(runs): the night shift log for run ${{ github.run_id }}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-
       - name: Upload the night's evidence
         if: always()
         uses: actions/upload-artifact@v4
