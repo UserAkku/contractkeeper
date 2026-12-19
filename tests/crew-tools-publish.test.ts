@@ -40,7 +40,8 @@ function harness(options: { github: boolean; patchCommit?: string }) {
     dbPath: join(dir, "test.db"),
     logDir: dir,
     workDir: join(dir, "work"),
-    faultAfterPrCreate: false
+    faultAfterPrCreate: false,
+    acceptFailedTirion: null
   };
   if (options.patchCommit !== undefined) {
     new EvidenceBundle(join(dir, "work", "evidence"), store, "task-1").write("patch", { commit: options.patchCommit });

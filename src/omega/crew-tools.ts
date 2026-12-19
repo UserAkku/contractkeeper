@@ -584,7 +584,34 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
 
       const probesAfter = (regression?.probes ?? after ?? null) as ProbeRun | null;
 
+      const workerOk = patch !== null && patch.ok !== false;
+      const workerExit = (patch as { tirion?: { exitCode?: number | null } } | null)?.tirion?.exitCode ?? null;
+      const overrideSetting = ctx.config.acceptFailedTirion;
+      const humanOverride = overrideSetting !== null && (overrideSetting === "1" || overrideSetting === taskId);
+      if (humanOverride && !workerOk) {
+        ctx.log.write({
+          event: "acceptance.human_override",
+          taskId,
+          setting: overrideSetting,
+          note: "a human accepted a failed coding-worker invocation; this task's patch is judged on its evidence alone"
+        });
+      }
+
       const input: AcceptanceInput = {
+        repair: patch
+          ? {
+              ok: workerOk,
+              exitCode: workerExit,
+              detail:
+                (patch.failure ?? "")
+                  .split("\n")
+                  .filter((line) => line.trim() !== "")
+                  .slice(-1)
+                  .join(" ")
+                  .slice(0, 200) || `exit ${workerExit ?? "unknown"}`,
+              humanOverride
+            }
+          : null,
         reproduction: before ? { failingScenarioIds: before.failing, probeRunId: "probe_before", candidateCommit: before.commit } : null,
         contract: {
           frozenHash: frozen,

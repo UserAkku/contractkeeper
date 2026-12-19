@@ -181,7 +181,20 @@ export async function runTaskWorkflow(
     return runner.run(workflow, input);
   };
 
-  const resumedAtStart = store.latestCheckpoint(runKey) !== null;
+  const checkpointAtStart = store.latestCheckpoint(runKey);
+  const resumedAtStart = checkpointAtStart !== null;
+  if (resumedAtStart) {
+    // One place reports a resume: here, where the checkpoint is actually read
+    // and handed to the runner. A worker restart, a crash test and a second leg
+    // all pass through this line, so the log cannot disagree with itself.
+    runtime.ctx.log.write({
+      event: "workflow.resumed",
+      taskId,
+      checkpointId: checkpointAtStart?.checkpointId ?? null,
+      superstep: checkpointAtStart ? (JSON.parse(checkpointAtStart.payload) as { superstep?: number }).superstep ?? null : null,
+      reason: "resumed from the stored checkpoint"
+    });
+  }
   try {
     const output = await start(runtime.runner);
     return { output, resumed: resumedAtStart, checkpointId: store.latestCheckpoint(runKey)?.checkpointId ?? null, usedFallback: false };

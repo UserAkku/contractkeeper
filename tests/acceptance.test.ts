@@ -35,6 +35,7 @@ function good(): AcceptanceInput {
     diff: goodDiff,
     sonar: { state: "OK", analysedCommit: "head", expectedCommit: "head", analysisId: "AY123", detail: "all conditions passed" },
     auditorVerdict: "VERIFIED",
+    repair: { ok: true, exitCode: 0, detail: "exit 0", humanOverride: false },
     evidenceRefs: ["probe_before", "patch", "regression", "sonar", "acceptance"]
   };
 }
@@ -44,7 +45,8 @@ describe("acceptance policy", () => {
     const result = evaluateAcceptance(good());
     expect(result.verified).toBe(true);
     expect(result.blockedReason).toBeNull();
-    expect(result.checks).toHaveLength(8);
+    // Nine conditions now: the coding worker has to have finished cleanly.
+    expect(result.checks).toHaveLength(9);
   });
 
   it("refuses a repair with no reproduced failure", () => {
@@ -115,5 +117,27 @@ describe("acceptance policy", () => {
     const result = evaluateAcceptance({ ...input, evidenceRefs: ["patch"] });
     expect(result.verified).toBe(false);
     expect(result.blockedReason).toContain("evidence bundle");
+  });
+
+  it("refuses to publish from a coding worker that exited non-zero", () => {
+    // The review's finding on the qualifying run: a failed Tirion invocation was
+    // followed by a published pull request. A non-zero exit is a condition.
+    const input = good();
+    const failed = { ...input, repair: { ok: false, exitCode: 1, detail: "the model did not produce a usable result", humanOverride: false } };
+    const result = evaluateAcceptance(failed);
+    expect(result.verified).toBe(false);
+    const check = result.checks.find((entry) => entry.id === "repair");
+    expect(check?.ok).toBe(false);
+    expect(result.blockedReason).toContain("did not finish cleanly");
+  });
+
+  it("publishes from a failed worker only when a human accepted it, and says so", () => {
+    const input = good();
+    const accepted = { ...input, repair: { ok: false, exitCode: 1, detail: "the model gave up", humanOverride: true } };
+    const result = evaluateAcceptance(accepted);
+    expect(result.verified).toBe(true);
+    const check = result.checks.find((entry) => entry.id === "repair");
+    expect(check?.ok).toBe(true);
+    expect(check?.detail).toContain("a human accepted it");
   });
 });

@@ -53,7 +53,8 @@ export async function runShift(options: ShiftOptions): Promise<{ processed: numb
   for (const task of options.store.listTasks(options.shiftId)) {
     const done = ["verified", "blocked", "no_regression", "failed"].includes(task.status);
     if (done) continue;
-    options.log.write({ event: "workflow.resumed", taskId: task.id, status: task.status, reason: "worker restart" });
+    // The resume itself is logged by the runtime, at the point where the
+    // checkpoint is read, so there is exactly one workflow.resumed per resume.
     try {
       const result = await runTaskWorkflow(options.runtime, options.store, task.id);
       finalizeTask(options.store, task.id, result.output, options.evidenceRoot);

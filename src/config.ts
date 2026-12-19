@@ -40,6 +40,12 @@ export interface Config {
   readonly logDir: string;
   readonly workDir: string;
   readonly faultAfterPrCreate: boolean;
+  /**
+   * A task id (or "1" for any task) whose failed coding-worker invocation a
+   * human has explicitly accepted. Empty means none: a non-zero Tirion exit
+   * blocks publication.
+   */
+  readonly acceptFailedTirion: string | null;
 }
 
 function optional(env: NodeJS.ProcessEnv, key: string): string | undefined {
@@ -116,7 +122,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbPath: resolve(optional(env, "CK_DB") ?? "./contractkeeper.db"),
     logDir: resolve(optional(env, "CK_LOG_DIR") ?? "./runs"),
     workDir: resolve(optional(env, "CK_WORK_DIR") ?? "./.ck-work"),
-    faultAfterPrCreate: optional(env, "CK_FAULT_AFTER_PR_CREATE") === "1"
+    faultAfterPrCreate: optional(env, "CK_FAULT_AFTER_PR_CREATE") === "1",
+    acceptFailedTirion: optional(env, "CK_ACCEPT_FAILED_TIRION") ?? null
   };
 }
 

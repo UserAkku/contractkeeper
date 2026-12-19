@@ -40,6 +40,15 @@ export interface SonarEvidence {
   readonly detail: string;
 }
 
+export interface RepairEvidence {
+  /** Did the coding worker exit cleanly? */
+  readonly ok: boolean;
+  readonly exitCode: number | null;
+  readonly detail: string;
+  /** A human explicitly accepted a failed invocation for this task. */
+  readonly humanOverride: boolean;
+}
+
 export interface AcceptanceInput {
   readonly reproduction: ReproductionEvidence | null;
   readonly contract: ContractIntegrity | null;
@@ -48,6 +57,7 @@ export interface AcceptanceInput {
   readonly diff: DiffReport | null;
   readonly sonar: SonarEvidence | null;
   readonly auditorVerdict: "VERIFIED" | "RETRY" | "BLOCKED" | "NEEDS_HUMAN" | null;
+  readonly repair: RepairEvidence | null;
   readonly evidenceRefs: readonly string[];
 }
 
@@ -153,6 +163,25 @@ export function evaluateAcceptance(input: AcceptanceInput): AcceptanceResult {
     detail: `${input.evidenceRefs.length} artifact(s) recorded`
   });
   if (!evidenceOk) blocked.push("the evidence bundle is incomplete");
+
+  // A worker that exited non-zero did not finish its job, whatever its diff
+  // looks like. Its output is not accepted on its own: only a human can say
+  // "publish this anyway", and when they do the log records it.
+  const repairClean = input.repair !== null && input.repair.ok && (input.repair.exitCode === null || input.repair.exitCode === 0);
+  const repairOk = repairClean || (input.repair?.humanOverride ?? false);
+  checks.push({
+    id: "repair",
+    title: "The coding worker finished cleanly",
+    ok: repairOk,
+    detail: input.repair
+      ? repairClean
+        ? `the worker exited ${input.repair.exitCode ?? 0}`
+        : input.repair.humanOverride
+          ? `the worker did not finish cleanly (${input.repair.detail}) and a human accepted it (CK_ACCEPT_FAILED_TIRION)`
+          : `the worker did not finish cleanly: ${input.repair.detail}`
+      : "no repair evidence"
+  });
+  if (!repairOk) blocked.push("the coding worker did not finish cleanly, so its output is not published without a human decision");
 
   const auditorOk = input.auditorVerdict === "VERIFIED";
   checks.push({

@@ -70,7 +70,8 @@ function harness() {
     dbPath: join(dir, "test.db"),
     logDir: dir,
     workDir: workRoot,
-    faultAfterPrCreate: false
+    faultAfterPrCreate: false,
+    acceptFailedTirion: null
   };
   const tools = createCrewTools({
     config,
