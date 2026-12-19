@@ -8,6 +8,7 @@
  * This is a test double and is labelled as one everywhere it appears.
  */
 import { createServer, type Server } from "node:http";
+import { execFileSync } from "node:child_process";
 
 export interface StubPullRequest {
   number: number;
@@ -28,8 +29,24 @@ export interface StubGithub {
 }
 
 export async function startStubGithub(
-  options: { owner?: string; repo?: string; headSha?: string } = {}
+  options: {
+    owner?: string;
+    repo?: string;
+    headSha?: string;
+    /** A real checkout whose branch heads the double reports, as GitHub would. */
+    repoDir?: string;
+    /** Called the moment a pull request exists, before any response is sent. */
+    onPullCreated?: (pr: StubPullRequest) => void;
+  } = {}
 ): Promise<StubGithub> {
+  const branchHead = (branch: string): string | null => {
+    if (!options.repoDir || branch === "") return null;
+    try {
+      return execFileSync("git", ["rev-parse", "--verify", `refs/heads/${branch}`], { cwd: options.repoDir, encoding: "utf8" }).trim();
+    } catch {
+      return null;
+    }
+  };
   const owner = options.owner ?? "UserAkku";
   const repo = options.repo ?? "contractkeeper";
   const pulls: StubPullRequest[] = [];
@@ -46,7 +63,14 @@ export async function startStubGithub(
     if (req.method === "GET" && url.pathname === `/repos/${owner}/${repo}/pulls`) {
       const head = url.searchParams.get("head") ?? "";
       const branch = head.includes(":") ? head.split(":")[1] : head;
-      send(200, pulls.filter((pr) => pr.head.ref === branch));
+      // A pull request's head moves when the branch moves, so the double reads
+      // the branch head at answer time instead of replaying what it stored.
+      send(
+        200,
+        pulls
+          .filter((pr) => pr.head.ref === branch)
+          .map((pr) => ({ ...pr, head: { ...pr.head, sha: branchHead(pr.head.ref) ?? pr.head.sha } }))
+      );
       return;
     }
 
@@ -72,12 +96,19 @@ export async function startStubGithub(
           // The sha GitHub reports for a pull request is the sha of the branch
           // head at that moment. A test that cares about the exact-commit
           // guarantee sets it; otherwise it is derived from the branch name.
-          head: { sha: options.headSha ?? `sha-${body.head}`, ref: body.head ?? "" },
+          head: { sha: options.headSha ?? branchHead(body.head ?? "") ?? `sha-${body.head}`, ref: body.head ?? "" },
           base: { ref: body.base ?? "main" },
           title: body.title ?? "",
           body: body.body ?? ""
         };
         pulls.push(pr);
+        if (options.onPullCreated) {
+          // The caller wants to act in the exact window between "GitHub has the
+          // pull request" and "the client knows about it": the response is never
+          // sent, so nothing is recorded on this side.
+          options.onPullCreated(pr);
+          return;
+        }
         send(201, pr);
       });
       return;

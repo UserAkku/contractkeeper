@@ -5,9 +5,9 @@
  * Everything the overnight shift does is one of these commands, so a judge can
  * re-run any of it: doctor, task, shift, report, crash-test, benchmark.
  */
-import { mkdirSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { loadConfig, requireGithub } from "./config.js";
 import { Store } from "./state/store.js";
 import { ShiftLog, verifyChain } from "./log/jsonl.js";
@@ -78,6 +78,17 @@ async function runOneTask(): Promise<void> {
   const id = arg("id") ?? `task-${candidate.slice(0, 8)}-${Date.now().toString(36)}`;
   const repo = arg("repo") ?? config.github?.repository ?? "local";
   store.startShift(shiftId);
+  const runtime = createCrewRuntime({ config, store, log, repoRoot: ROOT, contractDir: CONTRACT_DIR, workRoot: config.workDir });
+  const existing = store.getTask(id);
+  if (existing) {
+    // A restarted worker resumes the task the crashed one created; creating it
+    // again would be a second task for the same work.
+    const resumed = await runTaskWorkflow(runtime, store, id);
+    finalizeTask(store, id, resumed.output, join(config.workDir, "evidence"));
+    log.write({ event: "task.finished", taskId: id, status: resumed.output.status, resumed: resumed.resumed });
+    console.log(JSON.stringify({ task: store.getTask(id), workflowStatus: resumed.output.status, resumed: resumed.resumed }, null, 2));
+    return;
+  }
   const task = store.createTask({
     id,
     shiftId,
@@ -87,7 +98,6 @@ async function runOneTask(): Promise<void> {
     contractHash: hashFile(join(CONTRACT_DIR, "released-contract.json"))
   });
   log.write({ event: "task.created", taskId: id, base, candidate, repo });
-  const runtime = createCrewRuntime({ config, store, log, repoRoot: ROOT, contractDir: CONTRACT_DIR, workRoot: config.workDir });
   const result = await runTaskWorkflow(runtime, store, id);
   finalizeTask(store, id, result.output, join(config.workDir, "evidence"));
   log.write({ event: "task.finished", taskId: id, status: result.output.status, resumed: result.resumed });
@@ -212,6 +222,114 @@ async function crashTest(): Promise<void> {
   if (!ok) process.exitCode = 1;
 }
 
+/**
+ * The real pull-the-plug test.
+ *
+ * The publisher test kills a process in the window between "GitHub has the pull
+ * request" and "we saved its number". This one kills the whole Omega worker:
+ * the actual workflow, in a child process, against its own database, with the
+ * pull request created for real (against a GitHub double) and the process killed
+ * from the outside the instant it exists. A second worker then starts on the
+ * same database and has to resume from the checkpoint, skip every node that
+ * already completed, adopt that pull request, and leave exactly one.
+ */
+async function crashTestOmega(): Promise<void> {
+  const config = loadConfig();
+  const root = join(config.workDir, "crash-omega");
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  const originDir = join(root, "origin.git");
+  const repoDir = join(root, "repo");
+  // A throwaway origin, so the test's push cannot touch the real repository.
+  execFileSync("git", ["clone", "--bare", "--quiet", ROOT, originDir]);
+  execFileSync("git", ["clone", "--quiet", originDir, repoDir]);
+  symlinkSync(join(ROOT, "node_modules"), join(repoDir, "node_modules"), "dir");
+
+  const queue = JSON.parse(readFileSync(join(ROOT, "queue.json"), "utf8")) as { id: string; baseCommit: string; candidateCommit: string }[];
+  const entry = queue[0];
+  if (!entry) throw new Error("crash-test-omega needs an entry in queue.json");
+  const taskId = "crash-omega-1";
+  const dbPath = join(root, "crash.db");
+  const logDir = join(root, "runs");
+
+  let firstChild: ReturnType<typeof spawn> | null = null;
+  let childRun = 0;
+  const stub = await startStubGithub({
+    repoDir,
+    onPullCreated: () => {
+      // The pull request exists. Kill the worker before it can hear about it.
+      firstChild?.kill("SIGKILL");
+    }
+  });
+
+  const env = {
+    ...process.env,
+    CK_DB: dbPath,
+    CK_LOG_DIR: logDir,
+    CK_WORK_DIR: join(root, "work"),
+    CK_GITHUB_API_BASE: stub.url,
+    GITHUB_REPOSITORY: "UserAkku/contractkeeper"
+  };
+  const args = ["--import", "tsx", join(repoDir, "src", "cli.ts"), "task", "--shift", "crash-omega", "--id", taskId, "--candidate", entry.candidateCommit, "--base", entry.baseCommit];
+  const runChild = (): Promise<number> =>
+    new Promise((resolve) => {
+      // The child's output goes to a file: when the first worker is killed there
+      // is no exit summary to read, and the reason it got that far is in there.
+      const out = openSync(join(root, `child-${++childRun}.log`), "a");
+      const proc = spawn(process.execPath, args, { cwd: repoDir, env, stdio: ["ignore", out, out] });
+      firstChild = proc;
+      proc.on("exit", (code, signal) => resolve(signal === "SIGKILL" ? 137 : code ?? -1));
+    });
+
+  const firstExit = await runChild();
+  const pullsAfterCrash = stub.pulls.length;
+  const secondExit = await runChild();
+  const pullsAfterRecovery = stub.pulls.length;
+  await stub.close();
+
+  const store = new Store(dbPath);
+  const task = store.getTask(taskId);
+  const intent = store.getPublishIntent(taskId);
+  store.close();
+
+  const logPath = join(logDir, "crash-omega.jsonl");
+  const lines = existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
+  const count = (event: string, nodeId?: string): number =>
+    lines.filter((line) => line.event === event && (nodeId === undefined || line.nodeId === nodeId)).length;
+
+  const ok =
+    firstExit === 137 &&
+    pullsAfterCrash === 1 &&
+    secondExit === 0 &&
+    pullsAfterRecovery === 1 &&
+    task?.prNumber === 1 &&
+    count("workflow.resumed") >= 1 &&
+    count("workflow.step.started", "probe_candidate") === 1 &&
+    count("workflow.step.started", "publish") === 2;
+
+  console.log(
+    JSON.stringify(
+      {
+        ok,
+        firstExit,
+        pullsAfterCrash,
+        secondExit,
+        pullsAfterRecovery,
+        adoptedPr: task?.prNumber ?? null,
+        intentState: intent?.state ?? null,
+        resumedRuns: count("workflow.resumed"),
+        probeNodesExecuted: count("workflow.step.started", "probe_candidate"),
+        publishNodesExecuted: count("workflow.step.started", "publish"),
+        checkpoints: count("workflow.checkpointed"),
+        note: "The first worker is killed from outside the moment GitHub has the pull request. The second resumes from the checkpoint, does not re-execute the completed nodes, and adopts that PR."
+      },
+      null,
+      2
+    )
+  );
+  if (!ok) process.exitCode = 1;
+}
+
 function verifyLog(): void {
   const path = arg("path");
   if (!path) throw new Error("verify-log needs --path");
@@ -250,6 +368,9 @@ export async function main(): Promise<void> {
       break;
     case "crash-test":
       await crashTest();
+      break;
+    case "crash-test-omega":
+      await crashTestOmega();
       break;
     case "crash-test-publish":
       await crashTestPublish();
