@@ -141,6 +141,10 @@ describe("audit packet", () => {
     );
     writeFileSync(join(root, "t1", "scout.json"), JSON.stringify({ classification: "safe-repair-candidate" }));
     writeFileSync(join(root, "t1", "probe_before.json"), JSON.stringify({ failing: ["consumer.products.price"] }));
+    writeFileSync(
+      join(root, "t1", "regression.json"),
+      JSON.stringify({ testsExitCode: 0, probes: { ok: true, failing: [], results: [] } })
+    );
 
     const packet = run(createCrewTools(ctx).auditPacket, { taskId: "t1" }) as {
       scope: { filesChanged: number; lines: number; withinScope: boolean };
@@ -151,6 +155,7 @@ describe("audit packet", () => {
     expect(packet.scope.filesChanged).toBe(1);
     expect(packet.scope.lines).toBe(2);
     expect(packet.scope.withinScope).toBe(true);
+    expect((packet as unknown as { consumerAfter: { ok: boolean } }).consumerAfter.ok).toBe(true);
   });
 });
 

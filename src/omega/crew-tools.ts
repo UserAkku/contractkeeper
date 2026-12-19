@@ -509,7 +509,13 @@ export function createCrewTools(ctx: CrewContext) {
           const outside = files.filter((file) => !file.startsWith("examples/catalog-api/"));
           return { files, filesChanged: files.length, lines, withinScope: outside.length === 0, outsideScope: outside };
         })(),
-        consumerAfter: bundle.read<{ ok?: boolean; failing?: string[] }>("probe_after") ?? null,
+        // The post-repair probes live inside the regression evidence; the
+        // Auditor needs them to answer "do the previously failing scenarios
+        // pass now" without guessing.
+        consumerAfter:
+          ((regression?.probes as { ok?: boolean; failing?: string[]; results?: unknown[] } | undefined) ??
+            bundle.read<{ ok?: boolean; failing?: string[] }>("probe_after") ??
+            null),
         // The contract the repair has to satisfy, so the Auditor checks a type
         // against the frozen document instead of assuming one.
         contract: (() => {
