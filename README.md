@@ -154,7 +154,7 @@ npm ci
 cp .env.example .env          # fill in what you have; the crew reports what is missing
 
 npx tsx src/cli.ts doctor     # what is configured, and what the crew can still do
-npm test                      # 75 tests
+npm test                      # 76 tests
 npx tsx src/cli.ts crash-test # kill the worker in the PR window, prove one PR
 npx tsx src/cli.ts benchmark  # the numbers above, regenerated
 ```

@@ -134,6 +134,24 @@ describe("sonar gate stage", () => {
     expect(readFileSync(scannerLog, "utf8")).toContain("HAS_COVERAGE");
   });
 
+  it("says why it could not produce a coverage report", async () => {
+    const scanner = join(mkdtempSync(join(tmpdir(), "ck-scanner-")), "scanner.sh");
+    writeFileSync(scanner, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const { ctx } = context({ scanner, gate: okGate });
+    const repair = join(ctx.workRoot, "t1", "repair");
+    mkdirSync(repair, { recursive: true });
+    writeFileSync(join(repair, "package.json"), JSON.stringify({ name: "fixture" }));
+
+    const result = (await run(createCrewTools(ctx).sonarGate, { taskId: "t1", commit: "abc123" })) as GateResult;
+    expect(result.state).toBe("OK");
+    const lines = readFileSync(join(ctx.config.logDir, "test.jsonl"), "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as { event: string; reason?: string });
+    const skipped = lines.find((line) => line.event === "verification.coverage_skipped");
+    expect(skipped?.reason).toContain("test:coverage");
+  });
+
   it("fails closed when the scan fails: no analysis means no proof", async () => {
     const scanner = join(mkdtempSync(join(tmpdir(), "ck-scanner-")), "scanner.sh");
     writeFileSync(scanner, "#!/bin/sh\nexit 3\n", { mode: 0o755 });

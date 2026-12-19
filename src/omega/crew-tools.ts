@@ -365,22 +365,22 @@ export function createCrewTools(ctx: CrewContext) {
  * Returns null when the project has no coverage script, so a repository that
  * does not measure coverage is not forced to.
  */
-async function runCoverage(worktree: string): Promise<{ code: number; durationMs: number } | null> {
+async function runCoverage(worktree: string): Promise<{ code: number; durationMs: number } | { skipped: string }> {
   const manifest = join(worktree, "package.json");
-  if (!existsSync(manifest)) return null;
+  if (!existsSync(manifest)) return { skipped: "no package.json in the worktree" };
   let scripts: Record<string, string> | undefined;
   try {
     scripts = (JSON.parse(readFileSync(manifest, "utf8")) as { scripts?: Record<string, string> }).scripts;
   } catch {
-    return null;
+    return { skipped: "package.json is not readable as JSON" };
   }
-  if (!scripts?.["test:coverage"]) return null;
+  if (!scripts?.["test:coverage"]) return { skipped: "no test:coverage script" };
   // Run the worktree's own suite, so the report describes the repaired file as
   // it is now. A report copied from the main checkout maps to different line
   // numbers and leaves the repaired lines looking uncovered. The runner is
   // started from the absolute node binary, never from PATH.
   const vitest = join(worktree, "node_modules", "vitest", "vitest.mjs");
-  if (!existsSync(vitest)) return null;
+  if (!existsSync(vitest)) return { skipped: `no runner at ${vitest}` };
   const startedAt = Date.now();
   const result = await run(process.execPath, [vitest, "run", "--coverage"], worktree, 300000);
   return { code: result.code ?? -1, durationMs: Date.now() - startedAt };
@@ -408,9 +408,11 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
         // as uncovered and the gate fails on 0%. The regression step runs the
         // suite without coverage, so the report is produced here, once.
         const coverage = await runCoverage(repairWorktree);
-        if (coverage) {
-          ctx.log.write({ event: "verification.coverage_report", taskId, exitCode: coverage.code, durationMs: coverage.durationMs });
-        }
+        ctx.log.write(
+          "skipped" in coverage
+            ? { event: "verification.coverage_skipped", taskId, reason: coverage.skipped }
+            : { event: "verification.coverage_report", taskId, exitCode: coverage.code, durationMs: coverage.durationMs }
+        );
         const clearedLock = clearStaleScannerLock(repairWorktree);
         if (clearedLock) {
           ctx.log.write({ event: "verification.sonar_lock_cleared", taskId, path: clearedLock });
