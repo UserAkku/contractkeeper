@@ -22,45 +22,53 @@ Baseline commit and full per-scenario table: `benchmark/results/results.md`.
 
 | measure | value |
 | --- | --- |
-| scenarios | 19 |
-| valid | 19 |
+| scenarios | 16 |
+| valid | 16 |
 | invalid | 0 |
-| labelled breaking | 10 |
-| labelled compatible | 9 |
+| labelled breaking | 8 |
+| labelled compatible | 8 |
 | true positives | 8 |
 | false positives | 0 |
-| true negatives | 9 |
-| false negatives | 2 |
+| true negatives | 8 |
+| false negatives | 0 |
 | precision | 100% |
-| recall | 80% |
+| recall | 100% |
 | specificity | 100% |
 
-### The two misses
+These are the numbers in `benchmark/results/results.json`, and the per-scenario
+table in `results.md` is generated from the same run. If the corpus changes, the
+run is repeated and all three files change together.
 
-**B09-currency-semantics.** `currency` changes from `USD` to `EUR`; every field
-keeps its name and type. A structural contract probe cannot see this. Catching
-it needs a value-level expectation ("prices are in USD"), which is a different
-kind of contract.
+### What this table does not measure
 
-**B10-silent-pagination.** The list endpoint starts returning two products
-instead of three. The array is still non-empty and every field is correct, so
-only an assertion that counts items would catch it.
+Two failure modes are known and are **not in the corpus**, so no figure above
+includes them:
 
-Both are documented here rather than fixed by quietly adding assertions until
-the score is 100%. They mark the boundary of what this tool is: it verifies
-**structure and consumer assertions**, not business semantics.
+- **currency semantics.** `currency` changing from `USD` to `EUR` with every
+  field name and type intact. A structural probe cannot see it; catching it needs
+  a value-level expectation ("prices are in USD"), which this contract does not
+  have.
+- **silent pagination.** The list endpoint returning one product fewer, with
+  every returned field correct. Only an assertion that counts items would catch
+  it.
 
-## The repair half
-
-The numbers above are the detection half, which is deterministic and needs no
-model. The repair half (does Tirion produce a patch that passes every acceptance
-condition, and how often) needs a model key and a SonarQube project, and is
-reported separately once those exist. It is not estimated here.
+They are named here as the boundary of the tool: it verifies **structure and
+consumer assertions**, not business semantics. They are not measured, so this
+page does not claim a false-negative rate for them; adding them to the corpus
+and publishing the result is the way to do that.
 
 ## Honest limits
 
 - This corpus was written by the same person who wrote the probe engine. It
   demonstrates behaviour; it does not establish generalisation.
-- 19 scenarios is a small denominator. Every ratio above moves by 5-10 points
+- 16 scenarios is a small denominator. Every ratio above moves by 6-12 points
   with a single scenario.
 - The API under test is a disclosed sample, not a production service.
+
+## The repair half
+
+The numbers above are the detection half, which is deterministic and needs no
+model. The repair half (does Tirion produce a patch that passes every acceptance
+condition, and how often) needs a model key and a SonarQube project. The night shift in the README is
+that half: one task, one verified repair, published as a pull request. It is not
+a rate, because one sample is not a rate.

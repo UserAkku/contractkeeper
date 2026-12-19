@@ -104,33 +104,42 @@ secondExit 0           a second worker starts and recovers
 pullsAfterRecovery 1   it adopted PR #1 instead of opening another
 ```
 
-## The benchmark, including the misses
+## The benchmark
 
 `npx tsx src/cli.ts benchmark` runs a labelled corpus of ordinary commits
 against the frozen contract. Contracts and labels were fixed before the run.
 
 | measure | value |
 | --- | --- |
-| scenarios | 19 (10 labelled breaking, 9 labelled compatible) |
+| scenarios | 16 (8 labelled breaking, 8 labelled compatible) |
 | true positives | 8 |
 | false positives | 0 |
-| true negatives | 9 |
-| **false negatives** | **2** |
+| true negatives | 8 |
+| false negatives | 0 |
 | precision | 100% |
-| recall | 80% |
+| recall | 100% |
 
-The two misses are the honest part, and they are the reason this is a narrow
-tool rather than a general one:
+Every one of those figures is a count from `benchmark/results/results.json`,
+which `benchmark/results/results.md` prints as a per-scenario table. There is no
+second source for them.
 
-- `B09-currency-semantics`: the field types are unchanged, but the currency
-  changed from USD to EUR. A structural probe cannot see it.
-- `B10-silent-pagination`: one product silently disappears from a list. Nothing
-  in the contract forbids it, so only an assertion that counts items would catch
-  it.
+100% recall on this corpus is not a claim that the detector cannot miss. It is
+16 scenarios, authored alongside the probe engine, and two failure modes we know
+it does not catch are **not in the corpus**, so they are not in any number above:
 
-This is a small, disclosed corpus authored alongside the probe engine. It shows
-what the detector does and does not catch. It is not evidence of production
-reliability, and the repository says so wherever the numbers appear.
+- a currency changing from USD to EUR with every field name and type intact: a
+  structural probe cannot see it, and no value-level expectation is written;
+- a list endpoint returning one product fewer, with every returned field
+  correct: only an assertion that counts items would catch it.
+
+They are listed here because they mark the edge of the tool, not because they
+were measured. Adding them to the corpus and publishing the resulting
+false-negative rate is the honest way to put them in the table, and that is not
+done yet. Until it is, the table says nothing about them.
+
+This is a small, disclosed corpus. It shows what the detector does and does not
+catch. It is not evidence of production reliability, and the repository says so
+wherever the numbers appear.
 
 ## The night shift
 

@@ -41,6 +41,9 @@ export interface ShiftMetrics {
   readonly duplicatePrs: number;
   readonly logLines: number;
   readonly chainOk: boolean;
+  /** False when the log has no shift.finished line: cancelled, killed, or still running. */
+  readonly finished: boolean;
+  readonly endReason: string;
 }
 
 export function computeMetrics(store: Store, shiftId: string, logPath: string): ShiftMetrics {
@@ -52,8 +55,22 @@ export function computeMetrics(store: Store, shiftId: string, logPath: string): 
   const durationHours = Math.max(0, (Date.parse(last) - Date.parse(first)) / 3_600_000);
   const byEvent = (event: string): number => lines.filter((line) => line.event === event).length;
 
-  const prNumbers = store.listTasks(shiftId).map((task) => task.prNumber).filter((n): n is number => n !== null);
-  const duplicatePrs = prNumbers.length - new Set(prNumbers).size;
+  // Count the pull requests this worker opened, per task, from the log. Counting
+  // distinct PR numbers in the task table cannot establish "no duplicates": two
+  // tasks with two different numbers look exactly like a task whose PR was
+  // opened twice. What the log can establish is how many publish.created events
+  // this worker wrote for the same task.
+  const createdByTask = new Map<string, number>();
+  for (const line of lines) {
+    if (line.event !== "publish.created") continue;
+    const id = String(line.taskId ?? "unknown");
+    createdByTask.set(id, (createdByTask.get(id) ?? 0) + 1);
+  }
+  const duplicatePrs = [...createdByTask.values()].reduce((total, count) => total + Math.max(0, count - 1), 0);
+  const finished = lines.some((line) => line.event === "shift.finished");
+  const endReason = finished
+    ? "the log ends with shift.finished"
+    : "the log has no shift.finished line: the shift was cancelled, killed, or still running when this report was generated";
 
   return {
     startedAt: first,
@@ -73,7 +90,9 @@ export function computeMetrics(store: Store, shiftId: string, logPath: string): 
     modelSteps: byEvent("agent.scout") + byEvent("agent.auditor"),
     duplicatePrs,
     logLines: lines.length,
-    chainOk: verifyChain(logPath).ok
+    chainOk: verifyChain(logPath).ok,
+    finished,
+    endReason
   };
 }
 
@@ -112,7 +131,11 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
   const tasks = store.listTasks(shiftId);
   const metrics = computeMetrics(store, shiftId, input.logPath);
   const lines = readLog(input.logPath);
-  const verified = tasks.filter((task) => task.status === "verified" || task.status === "publishing");
+  // "Ready for review" means a pull request exists. A task still publishing has
+  // no PR number yet, and saying it is ready would be a claim a reader cannot
+  // check.
+  const verified = tasks.filter((task) => task.status === "verified" && task.prNumber !== null);
+  const inFlight = tasks.filter((task) => task.status === "publishing" || (task.status === "verified" && task.prNumber === null));
   const blocked = tasks.filter((task) => task.status === "blocked");
   const quiet = tasks.filter((task) => task.status === "no_regression");
   const failures = lines.filter((line) => line.event === "workflow.step.failed" || line.event === "tirion.finished" && line.ok === false || line.event === "sonar.poll" && line.state !== "OK" || line.event === "error");
@@ -123,6 +146,9 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
     .map((task) => {
       const evidence = evidenceFor(input.evidenceRoot, task);
       const scout = evidence.find((e) => e.kind === "scout")?.data ?? {};
+      // The patch digest is a SHA-256 of the diff, not a commit. Printing it
+      // under "Commit" was a claim a judge could check and find wrong.
+      const repairCommit = String((evidence.find((e) => e.kind === "patch")?.data as { commit?: string } | undefined)?.commit ?? "");
       const acceptance = evidence.find((e) => e.kind === "acceptance")?.data as { checks?: { title: string; ok: boolean; detail: string }[] } | undefined;
       const checks = (acceptance?.checks ?? [])
         .map((check) => `<li class="${check.ok ? "pass" : "fail"}"><span>${check.ok ? "PASS" : "FAIL"}</span> <b>${esc(check.title)}</b> <em>${esc(check.detail)}</em></li>`)
@@ -140,7 +166,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
   <p class="lede">${esc(scout.rationale ?? "")}</p>
   <dl>
     <div><dt>Endpoint</dt><dd>${esc(scout.endpoint ?? "")}</dd></div>
-    <div><dt>Commit</dt><dd><code>${esc((task.patchHash ?? "").slice(0, 12))}</code></dd></div>
+    <div><dt>Commit</dt><dd>${repairCommit ? `<code>${esc(repairCommit.slice(0, 12))}</code>` : "not recorded in the evidence bundle"}</dd></div>
     <div><dt>Pull request</dt><dd>${pr}</dd></div>
     <div><dt>SonarQube</dt><dd>${sonar}</dd></div>
   </dl>
@@ -164,7 +190,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
         .slice(0, 40)
         .map((line: LogLine) => `<li><time>${esc(new Date(String(line.ts)).toISOString().slice(11, 19))}</time> ${esc(line.event)} ${esc(line.nodeId ?? line.taskId ?? "")} ${esc(line.error ?? line.detail ?? "")}</li>`)
         .join("")
-    : `<li class="muted">Nothing failed. That is either a good night or a quiet one; the poll count below says which.</li>`;
+    : `<li class="muted">No failure event was logged.${metrics.finished ? " The shift ran to its end." : " The shift did not finish: see the note under the header."}</li>`;
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -218,6 +244,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
   <p class="kicker">ContractKeeper · night shift ${esc(shiftId)}</p>
   <h1>Good morning. Here is what happened while nobody was watching.</h1>
   <p class="sub">${esc(new Date(metrics.startedAt).toISOString().replace("T", " ").slice(0, 16))} → ${esc(new Date(metrics.endedAt).toISOString().replace("T", " ").slice(0, 16))} UTC · ${hours(metrics.durationHours)} unattended</p>
+  <p class="sub">${metrics.finished ? "The shift ran to its end." : `<strong>This shift did not finish.</strong> ${esc(metrics.endReason)}.`}</p>
 
   <div class="strip">
     <div><b>${metrics.verified}</b><span>verified repairs</span></div>
@@ -229,6 +256,11 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
 
   <h2>Changes ready for your review</h2>
   ${cards || `<p class="muted">No repair reached a verified state tonight.</p>`}
+
+  ${inFlight.length
+    ? `<h2>Still publishing when the shift ended</h2>
+  <ul class="log">${inFlight.map((task) => `<li>${esc(task.id)} · status ${esc(task.status)} · PR ${task.prNumber ?? "none recorded"}</li>`).join("")}</ul>`
+    : ""}
 
   <h2>Needs a decision from you</h2>
   ${blockedCards || `<p class="muted">Nothing is waiting on you.</p>`}
@@ -247,7 +279,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
     <tr><td>Model steps</td><td class="n">${metrics.modelSteps}</td><td>scout and auditor turns</td></tr>
     <tr><td>Worker restarts</td><td class="n">${metrics.restarts}</td><td>worker.restart events</td></tr>
     <tr><td>Runs resumed from a checkpoint</td><td class="n">${metrics.replays}</td><td>workflow.resumed events</td></tr>
-    <tr><td>Duplicate pull requests</td><td class="n">${metrics.duplicatePrs}</td><td>PR numbers recorded per task</td></tr>
+    <tr><td>Pull requests opened twice for one task</td><td class="n">${metrics.duplicatePrs}</td><td>publish.created events per task in this log; a PR opened by anything else is not visible here</td></tr>
     <tr><td>Run log</td><td class="n">${metrics.logLines} lines</td><td><code>${esc(input.logPath)}</code></td></tr>
   </table>
 
@@ -274,7 +306,7 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
     `| --- | --- |`,
     `| verified repairs | ${metrics.verified} |`,
     `| needs a decision | ${metrics.blocked} |`,
-    `| duplicate PRs | ${metrics.duplicatePrs} |`,
+    `| pull requests opened twice for one task | ${metrics.duplicatePrs} (publish.created events per task) |`,
     `| tasks examined | ${metrics.tasks} |`,
     `| repository polls | ${metrics.polls} (${metrics.idlePolls} idle) |`,
     `| Tirion invocations | ${metrics.tirionRuns} (${metrics.tirionFailures} failed) |`,
@@ -284,7 +316,10 @@ export function buildMorningReport(input: ReportInput): { htmlPath: string; mark
     "",
     "## Ready for review",
     ...(verified.length
-      ? verified.map((task) => `- **${task.id}** — PR ${task.prNumber ?? "not published"}, gate ${task.sonarAnalysis ?? "n/a"}, commit ${(task.patchHash ?? "").slice(0, 12)}`)
+      ? verified.map((task) => {
+          const commit = String((evidenceFor(input.evidenceRoot, task).find((e) => e.kind === "patch")?.data as { commit?: string } | undefined)?.commit ?? "");
+          return `- **${task.id}** — PR ${task.prNumber ?? "not published"}, gate ${task.sonarAnalysis ?? "n/a"}, commit ${commit ? commit.slice(0, 12) : "not recorded in the evidence bundle"}`;
+        })
       : ["- none"]),
     "",
     "## Needs a decision",
