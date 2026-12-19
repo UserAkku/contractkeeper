@@ -109,12 +109,12 @@ const SECRET_ENV = /(TOKEN|SECRET|PASSWORD|API_KEY|^GITHUB_|^GH_|^SONAR_|^CK_MOD
  * the node installation's own bin directory (where npx lives) and the ordinary
  * system directories.
  */
-function fixedPath(): string {
+export function fixedPath(): string {
   const home = process.env.HOME ?? "";
   return ["/usr/local/bin", "/usr/bin", "/bin", dirname(process.execPath), join(home, ".local/bin")].join(":");
 }
 
-function resolveCommand(command: string): string {
+export function resolveCommand(command: string): string {
   if (command.includes("/")) return command;
   for (const dir of fixedPath().split(":")) {
     if (dir === "") continue;
