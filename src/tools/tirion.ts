@@ -94,7 +94,7 @@ export async function runTirion(options: TirionRunOptions): Promise<TirionRunRes
   const env: NodeJS.ProcessEnv = { ...process.env, ...options.env, TIRION_NO_UPDATE_CHECK: "1" };
 
   return new Promise<TirionRunResult>((resolve) => {
-    const child = spawn(resolveBinary(options.bin), argv, {
+    const child = spawn(options.bin, argv, {
       cwd: options.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -207,10 +207,10 @@ function readSessionId(resultFile: string, stderr: string): string | null {
  */
 export function captureDiff(cwd: string): { patch: string; files: string[] } {
   try {
-    execFileSync("git", ["add", "-A"], { cwd, stdio: "ignore" });
-    const patch = execFileSync("git", ["diff", "--cached", "--binary"], { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-    const names = execFileSync("git", ["diff", "--cached", "--name-only"], { cwd, encoding: "utf8" });
-    execFileSync("git", ["reset"], { cwd, stdio: "ignore" });
+    execFileSync(resolveBinary("git"), ["add", "-A"], { cwd, stdio: "ignore" });
+    const patch = execFileSync(resolveBinary("git"), ["diff", "--cached", "--binary"], { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+    const names = execFileSync(resolveBinary("git"), ["diff", "--cached", "--name-only"], { cwd, encoding: "utf8" });
+    execFileSync(resolveBinary("git"), ["reset"], { cwd, stdio: "ignore" });
     return { patch, files: names.split("\n").filter((line) => line.trim() !== "") };
   } catch {
     return { patch: "", files: [] };

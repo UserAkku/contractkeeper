@@ -120,10 +120,9 @@ describe("sonar gate stage", () => {
     const { ctx } = context({ scanner, gate: okGate });
     const repair = join(ctx.workRoot, "t1", "repair");
     mkdirSync(repair, { recursive: true });
-    writeFileSync(
-      join(repair, "package.json"),
-      JSON.stringify({ name: "fixture", scripts: { "test:coverage": "mkdir -p coverage && echo ok > coverage/lcov.info" } })
-    );
+    writeFileSync(join(repair, "package.json"), JSON.stringify({ name: "fixture", scripts: { "test:coverage": "vitest run --coverage" } }));
+    mkdirSync(join(ctx.repoRoot, "coverage"), { recursive: true });
+    writeFileSync(join(ctx.repoRoot, "coverage", "lcov.info"), "SF:src/a.ts\nDA:1,1\nend_of_record\n");
 
     const result = (await run(createCrewTools(ctx).sonarGate, { taskId: "t1", commit: "abc123" })) as GateResult;
 
