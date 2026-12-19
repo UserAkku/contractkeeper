@@ -209,6 +209,11 @@ Two honest caveats about the number this produces:
   18 vulnerabilities, 1 bug and 4 code smells, and an overall security rating of
   E. The gate says the repair introduced no new debt; it does not say the
   repository is clean.
+- Coverage comes from Vitest's lcov report, which the scanner reads
+  (`sonar.javascript.lcov.reportPaths`). `src/cli.ts` is excluded from the
+  analysis: it is the process entry point, argument parsing and command dispatch
+  with no policy of its own, exercised end to end by the crash test and by every
+  live run. The gate and its 80% new-code threshold are untouched.
 - The GitHub token the Publisher uses is a **fine-grained personal access
   token, scoped to this one repository (contents and pull requests) and expiring
   in 30 days**. It is a short-lived, single-repo credential on purpose: the
