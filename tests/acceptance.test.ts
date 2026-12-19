@@ -140,4 +140,36 @@ describe("acceptance policy", () => {
     expect(check?.ok).toBe(true);
     expect(check?.detail).toContain("a human accepted it");
   });
+
+  it("refuses a repair the auditor escalated, blocked or asked to retry", () => {
+    const base = good();
+    const needsHuman = evaluateAcceptance({ ...base, auditorVerdict: "NEEDS_HUMAN" });
+    expect(needsHuman.verified).toBe(false);
+    expect(needsHuman.blockedReason).toContain("escalated");
+
+    const blocked = evaluateAcceptance({ ...base, auditorVerdict: "BLOCKED" });
+    expect(blocked.verified).toBe(false);
+    expect(blocked.blockedReason).toContain("auditor blocked");
+
+    const retry = evaluateAcceptance({ ...base, auditorVerdict: "RETRY" });
+    expect(retry.verified).toBe(false);
+    expect(retry.retryable).toBe(true);
+  });
+
+  it("refuses a repair with a stale gate, a failing suite or a thin bundle", () => {
+    const base = good();
+    const staleGate = evaluateAcceptance({
+      ...base,
+      sonar: { state: "OK", analysedCommit: "older", expectedCommit: "head", analysisId: "an", detail: "old analysis" }
+    });
+    expect(staleGate.verified).toBe(false);
+
+    const failing = evaluateAcceptance({ ...base, regression: { command: "npx vitest run", exitCode: 1, evidenceRef: "regression" } });
+    expect(failing.verified).toBe(false);
+    expect(failing.retryable).toBe(true);
+
+    const thin = evaluateAcceptance({ ...base, evidenceRefs: ["one"] });
+    expect(thin.verified).toBe(false);
+    expect(thin.blockedReason).toContain("evidence bundle");
+  });
 });
