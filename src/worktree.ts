@@ -38,6 +38,13 @@ export function ensureBranchWorktree(repoRoot: string, path: string, branch: str
   removeWorktree(repoRoot, path);
   mkdirSync(join(path, ".."), { recursive: true });
   git(repoRoot, ["worktree", "add", "-B", branch, path, base]);
+  // A worktree that commits needs an identity. Without one the coding worker
+  // stops and asks for permission to edit .git/config, which a non-interactive
+  // run cannot grant - the third demonstration run died exactly there, holding a
+  // correct patch. Setting it here costs nothing and removes the whole class of
+  // friction.
+  git(path, ["config", "user.name", "ContractKeeper"], { allowFailure: true });
+  git(path, ["config", "user.email", "contractkeeper@users.noreply.github.com"], { allowFailure: true });
   linkNodeModules(repoRoot, path);
   return path;
 }
