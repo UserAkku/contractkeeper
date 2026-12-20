@@ -417,23 +417,42 @@ See `docs/SECURITY.md`.
 
 ## AI tools used
 
-- **Omega** (`@future-agi/omega-core`) orchestrates the three agents and their
-  durable checkpoints.
-- **Tirion** is the coding agent that writes the repair, run headless in a
-  worktree.
-- **Google Gemini 3.5 Flash Lite** on the free tier is the model behind the
-  agents and behind Tirion.
-- **Groq `openai/gpt-oss-120b`** is the configured fallback, used only when the
-  primary answers with a rate limit or quota error.
-- **SonarQube Cloud** is the acceptance gate, not an AI tool, and it is named
-  here so the list is complete.
-- The repository itself was written with an AI coding assistant working in the
-  editor under my direction. It wrote the code, the tests and most of the prose;
-  I set the design, made every decision about what the product does, and reviewed
-  each change. Every number and claim in this README was checked against a run
-  log, an artifact or an API response before it was written down, and where the
-  data disagreed with the text the text was corrected - the benchmark table and
-  the acceptance count both changed that way.
+**Tirion** is the repair engine, and the tool this event asks about. It ran
+headless in an isolated git worktree (`--prompt-permission-mode fail-on-ask`,
+`--access workspace`), read the SonarQube findings the remediation cycle handed
+it, and wrote patches. Two commits in this repository are its work, and both
+were refused by our own gate:
+
+- `54ad778` - a correction to `examples/catalog-api/server.ts` for
+  `typescript:S9383`. The consumer probes passed and the full suite exited 0;
+  the quality gate then refused to publish it on new-code coverage.
+- `5fdb30d` - a simplification of the two route patterns in the same file for
+  `typescript:S8786`. Same path: probes ok, suite exit 0, gate refused.
+
+That refusal is the product working rather than a weakness. A patch is not
+accepted because the worker produced it; it is accepted because the evidence
+says so, and here the evidence did not. Tirion also wrote the remediation code
+itself - `src/verification/remediation.ts`, `src/verification/cycle.ts` and their
+tests - and those commits carry its session ids in their messages.
+
+**Omega** (`@future-agi/omega-core`) orchestrates the three agents and their
+durable checkpoints. **Google Gemini 3.5 Flash Lite** on the free tier is the
+model behind the agents and behind Tirion; **Groq `openai/gpt-oss-120b`** is the
+configured fallback, used only when the primary answers with a rate limit or
+quota error. **SonarQube Cloud** is the acceptance gate, not an AI tool, and it
+is named here so the list is complete.
+
+The entry was reviewed against the event's criteria by an independent AI
+reviewer, Astra, before submission, and the last corrections to this README are
+the ones that review asked for.
+
+The repository itself was written with an AI coding assistant working in the
+editor under my direction. It wrote the code, the tests and most of the prose; I
+set the design, made every decision about what the product does, and reviewed
+each change. Every number and claim in this README was checked against a run log,
+an artifact or an API response before it was written down, and where the data
+disagreed with the text the text was corrected - the benchmark table and the
+acceptance count both changed that way.
 
 ## Licence
 
