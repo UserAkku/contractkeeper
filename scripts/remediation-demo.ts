@@ -29,6 +29,7 @@ import { SonarClient } from "../src/tools/sonar.js";
 import { ensureBranchWorktree } from "../src/worktree.js";
 import { deterministicBranch } from "../src/publish/publisher.js";
 import { runRemediationCycle } from "../src/verification/cycle.js";
+import { loadPolicy } from "../src/verification/diff-policy.js";
 import type { GateFinding } from "../src/verification/remediation.js";
 
 const TASK = "remediation-demo";
@@ -138,7 +139,7 @@ try {
 
   const result = await runRemediationCycle({
     commit: FAILING_COMMIT,
-    policy: { maxAttempts: 1, allowedPaths: ["src/", "examples/catalog-api/"] },
+    policy: { maxAttempts: 1, allowedPaths: loadPolicy(join(repoRoot, "contracts")).repairable },
     host: sonarConfig.host,
     projectKey: sonarConfig.projectKey,
     deps: {

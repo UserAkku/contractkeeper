@@ -583,7 +583,13 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
         (fn as (i: Record<string, string>) => Promise<T>)(input);
       const result = await runRemediationCycle({
         commit: before.commit,
-        policy: { maxAttempts: 1, allowedPaths: ["src/", "examples/catalog-api/"] },
+        // The paths a correction may touch are the contract's repairable paths,
+        // never anything on its protected list. A finding inside src/verification/
+        // is a finding for a human: the worker must not be able to edit the files
+        // that decide whether its own work is accepted. Running the demo found
+        // exactly this - the worker edited a protected file and the scope check
+        // refused the patch before a single test ran.
+        policy: { maxAttempts: 1, allowedPaths: loadPolicy(ctx.contractDir).repairable },
         host: ctx.config.sonar?.host ?? "",
         projectKey: ctx.config.sonar?.projectKey ?? "",
         deps: {
