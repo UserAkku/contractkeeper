@@ -134,17 +134,22 @@ try {
   });
   const repairable = loadPolicy(join(repoRoot, "contracts")).repairable;
   const query =
-    MODE === "correction"
+    MODE === "correction" || MODE === "third"
       ? `/api/issues/search?componentKeys=${sonarConfig.projectKey}&resolved=false&inNewCodePeriod=true&ps=50`
       : `/api/issues/search?componentKeys=${sonarConfig.projectKey}&rules=typescript:S2871&ps=5`;
   const issueData = (await api(query)) as {
     issues?: { rule: string; severity: string; component: string; line?: number; message: string }[];
   };
   const wanted = (issueData.issues ?? []).map(toFinding);
+  const inRepairable = wanted.filter((f) => repairable.some((prefixPath) => f.component.startsWith(prefixPath)));
   const findings =
-    MODE === "correction"
-      ? wanted.filter((f) => repairable.some((prefixPath) => f.component.startsWith(prefixPath))).slice(0, 2)
-      : wanted.slice(0, 1);
+    MODE === "third"
+      ? // The third run takes the one finding whose fix lands in code the suite
+        // already runs, so the correction's own lines can be covered.
+        inRepairable.filter((f) => f.rule === "typescript:S8786").slice(0, 1)
+      : MODE === "correction"
+        ? inRepairable.slice(0, 2)
+        : wanted.slice(0, 1);
   if (findings.length === 0) throw new Error("no finding to work from");
   say(`findings handed to the planner (${MODE}): ${JSON.stringify(findings)}`);
 
@@ -152,12 +157,12 @@ try {
   // The refusal run works in the commit that failed. The correction run works in
   // today's main, so the correction is a step away from what is deployed and the
   // fresh analysis measures the correction rather than a season of history.
-  const base = MODE === "correction" ? MAIN_TIP : FAILING_COMMIT;
+  const base = MODE === "refusal" ? FAILING_COMMIT : MAIN_TIP;
   say(`worker worktree based on ${base}`);
   ensureBranchWorktree(repoRoot, join(workRoot, TASK, "repair"), deterministicBranch(TASK), base);
 
   const result = await runRemediationCycle({
-    commit: MODE === "correction" ? MAIN_TIP : FAILING_COMMIT,
+    commit: MODE === "refusal" ? FAILING_COMMIT : MAIN_TIP,
     policy: { maxAttempts: 1, allowedPaths: loadPolicy(join(repoRoot, "contracts")).repairable },
     host: sonarConfig.host,
     projectKey: sonarConfig.projectKey,

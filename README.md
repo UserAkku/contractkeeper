@@ -166,6 +166,18 @@ This is a small, disclosed corpus. It shows what the detector does and does not
 catch. It is not evidence of production reliability, and the repository says so
 wherever the numbers appear.
 
+**A known limit of the remediation cycle, found by running it.** A correction
+cannot cover the lines it adds. The worker is forbidden from editing `tests/`
+and `contracts/`, so the only tests that can cover a correction are the ones
+already in the tree, and a correction to code the suite does not already
+exercise will show `new_coverage` at or near zero and be refused by the gate.
+That is what happened in the second demonstration run, and the gate was right to
+refuse it. The cycle reports the refusal instead of publishing. Closing this
+would need a design decision the repository has not made - a worker allowed to
+propose tests that a human reviews, or a gate that does not measure coverage on
+corrections - and neither is in place. Until then, the honest statement is that
+the cycle can only correct code the existing suite already runs.
+
 ## The night shift
 
 `npx tsx src/cli.ts shift --hours 6 --poll-seconds 600` polls a queue of release
