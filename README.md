@@ -308,6 +308,30 @@ actually shipped is the one a human made, `b2c3be6`, and it is one comparator.
 That refusal is now built into the planner as well - the paths a correction may
 touch come from the contract's repairable list, never from a wider one.
 
+**The second run, where the correction stayed inside the paths it may touch.**
+Run [50563180859](https://github.com/UserAkku/contractkeeper/actions/runs/50563180859),
+the same cycle, labelled: the planner was handed the project's open findings
+inside the contract's repairable paths - two real ones in
+`examples/catalog-api/server.ts`, `typescript:S8786` and `typescript:S9383` - and
+the worker's worktree was today's `main`. The worker produced commit `54ad778`,
+the probes passed and the suite exited 0, the corrected commit was scanned and
+the gate came back **ERROR** on `new_coverage` 0.0 and
+`new_reliability_rating` 4, analysis `67b1d04b-3f03-4aca-976f-ac2c4be459f6`. So
+nothing was published, and the pull request body it composed carries both
+analyses, the failing one and the corrected one, with the corrected one still
+red:
+
+```
+## SonarQube analyses
+- before: gate ERROR at f85494c (analysis df28c681-9629-40be-963b-82fff9929a72) - [dashboard](...)
+- after: gate ERROR at 54ad778 (analysis 67b1d04b-3f03-4aca-976f-ac2c4be459f6) - [dashboard](...)
+```
+
+Two runs, one cycle. The first shows it refusing a worker that reached for the
+files that judge it. The second shows it accepting a correction that stayed
+inside its paths, re-running the probes and the suite, asking the gate again,
+and reporting the gate's answer even when that answer is no.
+
 **A worked example, from this repository.** The first version of
 `src/verification/remediation.ts` sorted the files a correction may touch with
 the default array sort. Sonar's gate failed the commit on
