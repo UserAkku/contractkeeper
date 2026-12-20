@@ -169,14 +169,15 @@ wherever the numbers appear.
 **A known limit of the remediation cycle, found by running it.** A correction
 cannot cover the lines it adds. The worker is forbidden from editing `tests/`
 and `contracts/`, so the only tests that can cover a correction are the ones
-already in the tree, and a correction to code the suite does not already
-exercise will show `new_coverage` at or near zero and be refused by the gate.
-That is what happened in the second demonstration run, and the gate was right to
-refuse it. The cycle reports the refusal instead of publishing. Closing this
-would need a design decision the repository has not made - a worker allowed to
-propose tests that a human reviews, or a gate that does not measure coverage on
-corrections - and neither is in place. Until then, the honest statement is that
-the cycle can only correct code the existing suite already runs.
+already in the tree; a correction to code the suite does not exercise will show
+`new_coverage` at or near zero, and the gate is right to refuse it. The
+demonstration runs also showed something the design does not yet explain: a
+correction to code the suite *does* exercise came back with zero coverage as
+well, so the correction scan is losing the report somewhere between the worktree
+that produced it and the analysis that measures it. Both facts are recorded
+here, the second one unsolved. A worker allowed to propose tests a human
+reviews, or a gate that does not measure coverage on corrections, are the two
+ways out of the first; neither is in place.
 
 ## The night shift
 
@@ -343,16 +344,28 @@ failing one and the corrected one, with the corrected one still red:
 - after: gate ERROR at 54ad778 (analysis 67b1d04b-3f03-4aca-976f-ac2c4be459f6) - [dashboard](...)
 ```
 
-**The third run, against the one finding whose fix lands in tested code.** Run
-[50563869407](https://github.com/UserAkku/contractkeeper/actions/runs/50563869407):
-`typescript:S8786` in `startCatalogServer`, the regex the catalog tests already
-exercise. The worker produced commit `1fd873c` - a correct simplification of the
-two route patterns - and then stopped to ask permission to edit `.git/config`,
-which a non-interactive run cannot grant, so it exited non-zero holding the
-patch and the cycle refused it. That is a worktree with no git identity, not a
-problem with the correction, and it is fixed: `ensureBranchWorktree` sets one
-now, so a worker never has to ask. The run has not been repeated; the record
-here is what happened, not what a later run would say.
+**The third and fourth runs, against the one finding whose fix lands in tested
+code.** `typescript:S8786` in `startCatalogServer`, the regex the catalog tests
+already exercise. The third
+([50563869407](https://github.com/UserAkku/contractkeeper/actions/runs/50563869407))
+died with a correct patch in hand because the worker stopped to ask permission
+to edit `.git/config`: a worktree with no git identity. Fixed -
+`ensureBranchWorktree` sets one now. The fourth
+([50564454713](https://github.com/UserAkku/contractkeeper/actions/runs/50564454713))
+ran every step: correction `5fdb30d`, probes ok, suite exit 0, fresh analysis
+`ce3ee1e5-636f-4a96-bdf1-6a61f3fb5917`, gate **ERROR** on `new_coverage` 0.0 and
+`new_reliability_rating` 4 - the same pair as the second run, this time for a
+correction to lines the suite does exercise.
+
+That makes the second run's explanation wrong, and it is worth saying so: the
+coverage report is produced in the corrected worktree and the scanner runs after
+it, but the correction's analysis carries no coverage data for the corrected
+lines, so the gate measures zero. The scan of a correction commit does not yet
+get the report the cycle produced, and the next step is to capture the scanner's
+full output for that scan instead of its last 4000 characters and find out why.
+Until that is done, the honest statement is that the cycle's re-analysis of a
+corrected commit is not trustworthy, and the cycle blocks on it rather than
+publishing.
 
 Two runs, one cycle. The first shows it refusing a worker that reached for the
 files that judge it. The second shows it accepting a correction that stayed
