@@ -542,6 +542,12 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
             `-Dsonar.token=${ctx.config.sonar?.token ?? ""}`,
             `-Dsonar.projectKey=${ctx.config.sonar?.projectKey ?? ""}`,
             `-Dsonar.scm.revision=${commit}`,
+            // Passed explicitly as well as living in sonar-project.properties:
+            // the report is produced in the worktree this scan runs in, and a
+            // scan that does not read that file would measure zero coverage on
+            // every corrected line. The correction runs showed exactly that
+            // symptom; this makes the scan independent of the file being found.
+            "-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info",
             ...(ctx.config.sonar?.branch ? [`-Dsonar.branch.name=${ctx.config.sonar.branch}`] : []),
             // The JavaScript/TypeScript bridge is a separate node process; on a
             // repository this size the default heap lets it die mid-analysis
@@ -551,6 +557,10 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
           repairWorktree,
           600000
         );
+        // The tail is what the log shows; the whole output goes to a file, because
+        // diagnosing a scan that reports zero coverage needs the coverage sensor's
+        // own lines, and those are thousands of characters above the end.
+        writeFileSync(join(ctx.workRoot, "evidence", taskId, `sonar_scan_${commit.slice(0, 7)}.log`), scan.output);
         evidence(ctx, taskId).write("sonar_scan", { commit, exitCode: scan.code, tail: scan.output.slice(-4000) });
         ctx.log.write({ event: "verification.sonar_scan", taskId, commit, exitCode: scan.code, durationMs: Date.now() - startedAt });
         if (scan.code !== 0) {
