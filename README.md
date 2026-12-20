@@ -400,7 +400,8 @@ SonarQube project and a real GitHub repository. Links, not adjectives.
 
 What the repository still does not claim: the gate is Sonar's new-code gate, so
 it says the repair introduced no new debt, not that the repository is clean. The
-benchmark is a small disclosed corpus, and its two misses are named above.
+benchmark is a small, disclosed corpus, and the two failure modes it does not
+catch are named above, outside the table.
 
 ## Security boundary
 
