@@ -314,12 +314,16 @@ the same cycle, labelled: the planner was handed the project's open findings
 inside the contract's repairable paths - two real ones in
 `examples/catalog-api/server.ts`, `typescript:S8786` and `typescript:S9383` - and
 the worker's worktree was today's `main`. The worker produced commit `54ad778`,
-the probes passed and the suite exited 0, the corrected commit was scanned and
-the gate came back **ERROR** on `new_coverage` 0.0 and
-`new_reliability_rating` 4, analysis `67b1d04b-3f03-4aca-976f-ac2c4be459f6`. So
-nothing was published, and the pull request body it composed carries both
-analyses, the failing one and the corrected one, with the corrected one still
-red:
+the probes passed, the suite exited 0, the coverage report was produced for the
+corrected tree, the corrected commit was scanned, and the gate came back
+**ERROR** on `new_coverage` 0.0 and `new_reliability_rating` 4, analysis
+`67b1d04b-3f03-4aca-976f-ac2c4be459f6`. The reason is the correction itself: it
+adds four lines inside the `if (entry && ...)` block that only runs when the
+file is executed as a script, and no test executes that block, so the new lines
+are uncovered and a `process.exit` in new code trips a reliability rule. The
+worker is not allowed to edit tests, so it could not have covered them. Nothing
+was published, and the pull request body it composed carries both analyses, the
+failing one and the corrected one, with the corrected one still red:
 
 ```
 ## SonarQube analyses
@@ -330,7 +334,9 @@ red:
 Two runs, one cycle. The first shows it refusing a worker that reached for the
 files that judge it. The second shows it accepting a correction that stayed
 inside its paths, re-running the probes and the suite, asking the gate again,
-and reporting the gate's answer even when that answer is no.
+and reporting the gate's answer even when that answer is no. A correction to
+code no test exercises cannot pass a coverage gate, and the cycle says so
+instead of publishing it.
 
 **A worked example, from this repository.** The first version of
 `src/verification/remediation.ts` sorted the files a correction may touch with
