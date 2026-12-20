@@ -343,6 +343,17 @@ failing one and the corrected one, with the corrected one still red:
 - after: gate ERROR at 54ad778 (analysis 67b1d04b-3f03-4aca-976f-ac2c4be459f6) - [dashboard](...)
 ```
 
+**The third run, against the one finding whose fix lands in tested code.** Run
+[50563869407](https://github.com/UserAkku/contractkeeper/actions/runs/50563869407):
+`typescript:S8786` in `startCatalogServer`, the regex the catalog tests already
+exercise. The worker produced commit `1fd873c` - a correct simplification of the
+two route patterns - and then stopped to ask permission to edit `.git/config`,
+which a non-interactive run cannot grant, so it exited non-zero holding the
+patch and the cycle refused it. That is a worktree with no git identity, not a
+problem with the correction, and it is fixed: `ensureBranchWorktree` sets one
+now, so a worker never has to ask. The run has not been repeated; the record
+here is what happened, not what a later run would say.
+
 Two runs, one cycle. The first shows it refusing a worker that reached for the
 files that judge it. The second shows it accepting a correction that stayed
 inside its paths, re-running the probes and the suite, asking the gate again,
