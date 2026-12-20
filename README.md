@@ -1,5 +1,15 @@
 # ContractKeeper
 
+[![CI](https://github.com/UserAkku/contractkeeper/actions/workflows/ci.yml/badge.svg)](https://github.com/UserAkku/contractkeeper/actions/workflows/ci.yml)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=UserAkku_contractkeeper&metric=alert_status)](https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Demo](https://img.shields.io/badge/demo-2m%2056s-red.svg)](https://youtu.be/kk3NGWBlxTg)
+
+All four are true and none of them is aspirational: the CI badge is the real
+workflow, the Sonar badge is the live gate (it renders "quality gate passed"),
+the licence badge points at LICENSE, and the demo badge links the hosted 2m 56s
+video.
+
 **Your backend passed CI. Did it break your customers?**
 
 ContractKeeper is a small crew of agents that works a boring, high-consequence
@@ -16,6 +26,20 @@ with Omega as the orchestration runtime, Tirion as the coding worker, and
 SonarQube as the acceptance gate.
 
 ---
+
+![The pull request the crew opened](docs/images/pr-4.png)
+![SonarQube's gate on main, passing](docs/images/sonar-main-gate.png)
+
+## Does it qualify? Six checks, six links
+
+| What the rules ask for | Where the evidence is | State |
+| --- | --- | --- |
+| Public repo, open-source licence, README | [UserAkku/contractkeeper](https://github.com/UserAkku/contractkeeper) - MIT, created 18 Dec 2026, inside the window | met |
+| SonarQube Cloud project, gate passing on main | [SonarCloud project](https://sonarcloud.io/project/overview?id=UserAkku_contractkeeper) | gate passed, all conditions |
+| At least 6 hours unattended, with a log | [`runs/shift-50488602527.jsonl`](runs/shift-50488602527.jsonl) - 116 hash-chained lines, 6h 46m, GitHub's timestamps | met |
+| Pull the plug: stop mid-job, restart, carry on | [`.github/workflows/crash-test.yml`](.github/workflows/crash-test.yml), [run 50540946375](https://github.com/UserAkku/contractkeeper/actions/runs/50540946375) | met: worker killed from outside, second worker resumed and adopted the same pull request |
+| Demo video, 3 minutes or less | [2m 56s, unlisted](https://youtu.be/kk3NGWBlxTg) | met |
+| Feedback form on Tirion and Omega | [`docs/FEEDBACK.md`](docs/FEEDBACK.md) | filled at submission |
 
 ## The problem this exists for
 
@@ -221,7 +245,7 @@ npm ci
 cp .env.example .env          # fill in what you have; the crew reports what is missing
 
 npx tsx src/cli.ts doctor     # what is configured, and what the crew can still do
-npm test                      # 76 tests
+npm test                      # 152 tests
 npx tsx src/cli.ts crash-test       # kill the publisher in the PR window, prove one PR
 npx tsx src/cli.ts crash-test-omega # kill the whole worker, prove the resume
 npx tsx src/cli.ts benchmark  # the numbers above, regenerated
@@ -288,7 +312,14 @@ Two honest caveats about the number this produces:
   in 30 days**. It is a short-lived, single-repo credential on purpose: the
   least a bot needs to open one pull request, and nothing more.
 
-### When the gate fails, the gate is the work
+### When the gate fails, the gate is the work: four runs against the gate, and what each one taught
+
+| Run | What it attempted | What the product did | What it produced |
+| --- | --- | --- | --- |
+| the failure that actually happened | the gate failed `f85494c` on `new_reliability_rating` 4 - one CRITICAL `typescript:S2871` on a sort in `src/verification/remediation.ts` | the planner read the finding and handed it to the worker; the scope check refused the commit before a single test ran, because `src/verification/` is protected | nothing published. The human fix `b2c3be6` shipped instead, and the refusal became a rule: the paths a correction may touch come from the contract, never from the worker |
+| [50563180859](https://github.com/UserAkku/contractkeeper/actions/runs/50563180859) | two real findings inside repairable paths, `typescript:S8786` and `typescript:S9383` in `examples/catalog-api/server.ts` | worker produced `54ad778`; probes passed, suite exited 0, the corrected commit was scanned | gate ERROR on `new_coverage` 0.0 and `new_reliability_rating` 4 (analysis `67b1d04b`); the pull request body carried both analyses, the failing one and the corrected one |
+| [50563869407](https://github.com/UserAkku/contractkeeper/actions/runs/50563869407) | the one finding whose fix lands in tested code, `typescript:S8786` in `startCatalogServer` | the correct patch was in hand, then the worker stopped to ask permission to edit `.git/config` - the worktree had no git identity | nothing published; fixed by `ensureBranchWorktree` setting an identity |
+| [50564454713](https://github.com/UserAkku/contractkeeper/actions/runs/50564454713) | the same finding, after that fix | correction `5fdb30d`, probes ok, suite exit 0, fresh analysis `ce3ee1e5`, gate read | gate ERROR on the same pair, which disproved the second run's explanation; the coverage report was being produced in the corrected worktree and the scanner now names it on the command line |
 
 A failing gate used to end the task. Now it starts a second, narrower round: the
 analysis's open findings in the new code period are read
