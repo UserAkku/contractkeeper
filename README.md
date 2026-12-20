@@ -294,6 +294,20 @@ injected function, so both are tested with fakes rather than argued about:
 gets one remediation attempt per task, and the paths it may touch are the
 planner's, not the worker's, to choose.
 
+**The run, against the failure that happened.** On the night this was built the
+gate failed commit `f85494c` on `new_reliability_rating` 4 against a threshold of
+1: one CRITICAL `typescript:S2871` on a sort in `src/verification/remediation.ts`.
+The cycle was run against that analysis
+(`df28c681-9629-40be-963b-82fff9929a72`) rather than breaking `main` to
+manufacture a failure, in a dispatched job whose log is the record. The planner
+handed the worker the finding, the worker produced a commit, and the scope check
+refused it before a single test or probe ran, because `src/verification/` is on
+the contract's protected list: the worker does not get to edit the files that
+decide whether its own work is accepted. Nothing was published. The fix that
+actually shipped is the one a human made, `b2c3be6`, and it is one comparator.
+That refusal is now built into the planner as well - the paths a correction may
+touch come from the contract's repairable list, never from a wider one.
+
 **A worked example, from this repository.** The first version of
 `src/verification/remediation.ts` sorted the files a correction may touch with
 the default array sort. Sonar's gate failed the commit on
