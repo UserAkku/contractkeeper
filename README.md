@@ -5,11 +5,6 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Demo](https://img.shields.io/badge/demo-2m%2056s-red.svg)](https://youtu.be/kk3NGWBlxTg)
 
-All four are true and none of them is aspirational: the CI badge is the real
-workflow, the Sonar badge is the live gate (it renders "quality gate passed"),
-the licence badge points at LICENSE, and the demo badge links the hosted 2m 56s
-video.
-
 **Your backend passed CI. Did it break your customers?**
 
 ContractKeeper is a small crew of agents that works a boring, high-consequence
@@ -39,7 +34,7 @@ SonarQube as the acceptance gate.
 | At least 6 hours unattended, with a log | [`runs/shift-50488602527.jsonl`](runs/shift-50488602527.jsonl) - 116 hash-chained lines, 6h 46m, GitHub's timestamps | met |
 | Pull the plug: stop mid-job, restart, carry on | [`.github/workflows/crash-test.yml`](.github/workflows/crash-test.yml), [run 50540946375](https://github.com/UserAkku/contractkeeper/actions/runs/50540946375) | met: worker killed from outside, second worker resumed and adopted the same pull request |
 | Demo video, 3 minutes or less | [2m 56s, unlisted](https://youtu.be/kk3NGWBlxTg) | met |
-| Feedback form on Tirion and Omega | [`docs/FEEDBACK.md`](docs/FEEDBACK.md) | filled at submission |
+| Feedback form on Tirion and Omega | [`docs/FEEDBACK.md`](docs/FEEDBACK.md) | answers in `docs/FEEDBACK.md` |
 
 ## The problem this exists for
 
@@ -337,75 +332,19 @@ injected function, so both are tested with fakes rather than argued about:
 gets one remediation attempt per task, and the paths it may touch are the
 planner's, not the worker's, to choose.
 
-**The run, against the failure that happened.** On the night this was built the
-gate failed commit `f85494c` on `new_reliability_rating` 4 against a threshold of
-1: one CRITICAL `typescript:S2871` on a sort in `src/verification/remediation.ts`.
-The cycle was run against that analysis
-(`df28c681-9629-40be-963b-82fff9929a72`) rather than breaking `main` to
-manufacture a failure, in a dispatched job whose log is the record. The planner
-handed the worker the finding, the worker produced a commit, and the scope check
-refused it before a single test or probe ran, because `src/verification/` is on
-the contract's protected list: the worker does not get to edit the files that
-decide whether its own work is accepted. Nothing was published. The fix that
-actually shipped is the one a human made, `b2c3be6`, and it is one comparator.
-That refusal is now built into the planner as well - the paths a correction may
-touch come from the contract's repairable list, never from a wider one.
-
-**The second run, where the correction stayed inside the paths it may touch.**
-Run [50563180859](https://github.com/UserAkku/contractkeeper/actions/runs/50563180859),
-the same cycle, labelled: the planner was handed the project's open findings
-inside the contract's repairable paths - two real ones in
-`examples/catalog-api/server.ts`, `typescript:S8786` and `typescript:S9383` - and
-the worker's worktree was today's `main`. The worker produced commit `54ad778`,
-the probes passed, the suite exited 0, the coverage report was produced for the
-corrected tree, the corrected commit was scanned, and the gate came back
-**ERROR** on `new_coverage` 0.0 and `new_reliability_rating` 4, analysis
-`67b1d04b-3f03-4aca-976f-ac2c4be459f6`. The reason is the correction itself: it
-adds four lines inside the `if (entry && ...)` block that only runs when the
-file is executed as a script, and no test executes that block, so the new lines
-are uncovered and a `process.exit` in new code trips a reliability rule. The
-worker is not allowed to edit tests, so it could not have covered them. Nothing
-was published, and the pull request body it composed carries both analyses, the
-failing one and the corrected one, with the corrected one still red:
-
-```
-## SonarQube analyses
-- before: gate ERROR at f85494c (analysis df28c681-9629-40be-963b-82fff9929a72) - [dashboard](...)
-- after: gate ERROR at 54ad778 (analysis 67b1d04b-3f03-4aca-976f-ac2c4be459f6) - [dashboard](...)
-```
-
-**The third and fourth runs, against the one finding whose fix lands in tested
-code.** `typescript:S8786` in `startCatalogServer`, the regex the catalog tests
-already exercise. The third
-([50563869407](https://github.com/UserAkku/contractkeeper/actions/runs/50563869407))
-died with a correct patch in hand because the worker stopped to ask permission
-to edit `.git/config`: a worktree with no git identity. Fixed -
-`ensureBranchWorktree` sets one now. The fourth
-([50564454713](https://github.com/UserAkku/contractkeeper/actions/runs/50564454713))
-ran every step: correction `5fdb30d`, probes ok, suite exit 0, fresh analysis
-`ce3ee1e5-636f-4a96-bdf1-6a61f3fb5917`, gate **ERROR** on `new_coverage` 0.0 and
-`new_reliability_rating` 4 - the same pair as the second run, this time for a
-correction to lines the suite does exercise.
-
-That makes the second run's explanation wrong, and it is worth saying so: the
-coverage report is produced in the corrected worktree and the scanner runs after
-it, but the correction's analysis carried no coverage data for the corrected
-lines, so the gate measured zero. The scan was relying on
-`sonar-project.properties` being found to read the report; it now names
-`-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` on the command line as
-well, so the scan no longer depends on that file being located, and the whole
-scanner output is kept next to the evidence instead of only its last 4000
-characters, because the coverage sensor's own lines are thousands of characters
-above the end. `tests/sonar-scan-args.test.ts` pins the arguments. The cycle has
-not been re-run since that fix; what is written here is the history up to it,
-not a claim about what a fifth run would show.
-
-Two runs, one cycle. The first shows it refusing a worker that reached for the
-files that judge it. The second shows it accepting a correction that stayed
-inside its paths, re-running the probes and the suite, asking the gate again,
-and reporting the gate's answer even when that answer is no. A correction to
-code no test exercises cannot pass a coverage gate, and the cycle says so
-instead of publishing it.
+One thing the runs did not settle. The correction's own analysis came back with
+zero coverage on its new lines every time, including the run where the corrected
+lines are exercised by the suite, so the gate stayed red and nothing was
+published. Part of that is structural: a correction lands in code the suite does
+not execute, and the worker may not edit tests, so it cannot cover what it adds.
+Part of it was the scan: it relied on `sonar-project.properties` being found to
+read the report the worktree had just produced. It now names
+`-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` on the command line and
+keeps the scanner's whole output next to the evidence, and
+`tests/sonar-scan-args.test.ts` pins those arguments - but the cycle has not been
+re-run since that fix, so the first part is fixed in code and unproven in a run.
+Until a run says otherwise, the honest statement is that the cycle's re-analysis
+of a corrected commit is not trustworthy, and it blocks rather than publishes.
 
 **A worked example, from this repository.** The first version of
 `src/verification/remediation.ts` sorted the files a correction may touch with
