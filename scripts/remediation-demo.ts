@@ -33,6 +33,11 @@ import { loadPolicy } from "../src/verification/diff-policy.js";
 import type { GateFinding } from "../src/verification/remediation.js";
 
 const TASK = "remediation-demo";
+// Two runs of one cycle. "refusal" hands the planner the finding that sits in a
+// protected path, and the run ends with the scope check refusing the worker.
+// "correction" hands it the project's open findings inside the repairable paths,
+// so the correction survives the scope check and the rest of the cycle runs.
+const MODE = process.env.DEMO_MODE ?? "refusal";
 const FAILING_ANALYSIS = process.env.FAILING_ANALYSIS ?? "";
 const FAILING_COMMIT = process.env.FAILING_COMMIT ?? "";
 const MAIN_TIP = process.env.MAIN_TIP ?? "";
@@ -119,32 +124,46 @@ try {
   say(`failing gate: ${JSON.stringify({ state: before.state, analysisId: before.analysisId, detail: before.detail, failing: before.conditions.filter((c) => c.status === "ERROR") })}`);
   if (before.state !== "ERROR") throw new Error(`analysis ${FAILING_ANALYSIS} is ${before.state}, not ERROR; nothing to remediate`);
 
-  const issueData = (await api(
-    `/api/issues/search?componentKeys=${sonarConfig.projectKey}&rules=typescript:S2871&ps=5`
-  )) as { issues?: { rule: string; severity: string; component: string; line?: number; message: string }[] };
-  const raw = issueData.issues?.[0];
-  if (!raw) throw new Error("the analysis's issue is not in the project's record");
   const prefix = `${sonarConfig.projectKey}:`;
-  const finding: GateFinding = {
+  const toFinding = (raw: { rule: string; severity: string; component: string; line?: number; message: string }): GateFinding => ({
     rule: raw.rule,
     severity: raw.severity,
     component: raw.component.startsWith(prefix) ? raw.component.slice(prefix.length) : raw.component,
     line: typeof raw.line === "number" ? raw.line : null,
     message: raw.message
+  });
+  const repairable = loadPolicy(join(repoRoot, "contracts")).repairable;
+  const query =
+    MODE === "correction"
+      ? `/api/issues/search?componentKeys=${sonarConfig.projectKey}&resolved=false&inNewCodePeriod=true&ps=50`
+      : `/api/issues/search?componentKeys=${sonarConfig.projectKey}&rules=typescript:S2871&ps=5`;
+  const issueData = (await api(query)) as {
+    issues?: { rule: string; severity: string; component: string; line?: number; message: string }[];
   };
-  say(`finding: ${JSON.stringify(finding)}`);
+  const wanted = (issueData.issues ?? []).map(toFinding);
+  const findings =
+    MODE === "correction"
+      ? wanted.filter((f) => repairable.some((prefixPath) => f.component.startsWith(prefixPath))).slice(0, 2)
+      : wanted.slice(0, 1);
+  if (findings.length === 0) throw new Error("no finding to work from");
+  say(`findings handed to the planner (${MODE}): ${JSON.stringify(findings)}`);
 
   bundle.write("sonar", before);
-  ensureBranchWorktree(repoRoot, join(workRoot, TASK, "repair"), deterministicBranch(TASK), FAILING_COMMIT);
+  // The refusal run works in the commit that failed. The correction run works in
+  // today's main, so the correction is a step away from what is deployed and the
+  // fresh analysis measures the correction rather than a season of history.
+  const base = MODE === "correction" ? MAIN_TIP : FAILING_COMMIT;
+  say(`worker worktree based on ${base}`);
+  ensureBranchWorktree(repoRoot, join(workRoot, TASK, "repair"), deterministicBranch(TASK), base);
 
   const result = await runRemediationCycle({
-    commit: FAILING_COMMIT,
+    commit: MODE === "correction" ? MAIN_TIP : FAILING_COMMIT,
     policy: { maxAttempts: 1, allowedPaths: loadPolicy(join(repoRoot, "contracts")).repairable },
     host: sonarConfig.host,
     projectKey: sonarConfig.projectKey,
     deps: {
       gateFor: async () => ({ state: before.state, analysisId: before.analysisId, commit: before.analysedCommit ?? FAILING_COMMIT }),
-      findings: async () => [finding],
+      findings: async () => findings,
       repair: async (instruction: string) => {
         say(`instruction handed to the worker:\n${instruction}`);
         const repaired = (await tools.tirionRepair.execute({
