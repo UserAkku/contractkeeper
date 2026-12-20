@@ -267,8 +267,22 @@ export function createCrewTools(ctx: CrewContext) {
   const tirionRepair = tool({
     name: "tirion_repair",
     description: "Hand the Repair Engineer's instruction to Tirion in an isolated worktree, then capture the patch it produced.",
-    inputSchema: { taskId: "string", instruction: "string", restores: "string", keeps: "string", scope: "string" },
-    execute: async ({ taskId, instruction, restores, keeps, scope }: { taskId: string; instruction: string; restores: string; keeps: string; scope?: string }) => {
+    inputSchema: { taskId: "string", instruction: "string", restores: "string", keeps: "string", scope: "string", verify: "string" },
+    execute: async ({
+      taskId,
+      instruction,
+      restores,
+      keeps,
+      scope,
+      verify
+    }: {
+      taskId: string;
+      instruction: string;
+      restores: string;
+      keeps: string;
+      scope?: string;
+      verify?: string;
+    }) => {
       const task = requireTask(ctx, taskId);
       const previous = ctx.store.getSteps(taskId).filter((step) => step.step.startsWith("tirion_repair_")).length;
       const attempt = previous + 1;
@@ -301,7 +315,13 @@ export function createCrewTools(ctx: CrewContext) {
         "- Keep the new behaviour working while restoring the released contract.",
         `- Restore: ${restores}`,
         `- Must keep working: ${keeps}`,
-        "- Run the existing test suite before you finish.",
+        // A repair verifies itself before it hands the patch back. A remediation
+        // correction does not: the cycle re-runs the probes and the suite on the
+        // commit the worker produced, so telling the worker to run them too makes
+        // it ask for a permission the run does not grant, and the worker exits
+        // non-zero with a correct patch - which is what the first correction run
+        // did. The step that owns the check is the one that asks for it.
+        ...(verify === "false" ? [] : ["- Run the existing test suite before you finish."]),
         "- Do not edit contracts/, src/, tests/, .github/ or sonar-project.properties."
       ].join("\n");
 
@@ -601,7 +621,8 @@ async function runCoverage(worktree: string): Promise<{ code: number; durationMs
               instruction,
               restores: "the released contract",
               keeps: "the behaviour the task asked for",
-              scope: "the files named in the instruction"
+              scope: "the files named in the instruction",
+              verify: "false"
             });
             return { ok: repaired.ok, commit: repaired.commit };
           },

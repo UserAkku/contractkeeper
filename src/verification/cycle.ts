@@ -79,10 +79,16 @@ export async function runRemediationCycle(input: {
   if (!repairResult.ok || repairedCommit === null) {
     return {
       attempted: true,
-      reason: "the correction did not produce a commit",
+      // A worker can produce a commit and still report failure - it asked for a
+      // permission the run would not grant, for instance. Saying "no commit" then
+      // hides a patch that exists and a reason worth reading.
+      reason:
+        repairedCommit === null
+          ? "the correction did not produce a commit"
+          : `the correction worker reported failure after producing commit ${repairedCommit.slice(0, 7)}`,
       before,
       after: null,
-      repairedCommit: null,
+      repairedCommit,
       findings,
       section: "",
       steps
