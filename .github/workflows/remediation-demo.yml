@@ -19,6 +19,9 @@ on:
       failing_commit:
         description: "Commit that analysis belongs to"
         default: "f85494c816e04933afd1902a91e18c26f835d266"
+      mode:
+        description: "refusal: hand the planner the protected-path finding. correction: hand it the open findings inside the repairable paths."
+        default: "refusal"
 
 permissions:
   contents: write
@@ -82,6 +85,7 @@ jobs:
           FAILING_ANALYSIS: ${{ inputs.failing_analysis }}
           FAILING_COMMIT: ${{ inputs.failing_commit }}
           MAIN_TIP: ${{ github.sha }}
+          DEMO_MODE: ${{ inputs.mode }}
         run: npx tsx scripts/remediation-demo.ts
 
       - name: Keep the evidence
