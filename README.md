@@ -171,11 +171,10 @@ cannot cover the lines it adds. The worker is forbidden from editing `tests/`
 and `contracts/`, so the only tests that can cover a correction are the ones
 already in the tree; a correction to code the suite does not exercise will show
 `new_coverage` at or near zero, and the gate is right to refuse it. The
-demonstration runs also showed something the design does not yet explain: a
-correction to code the suite *does* exercise came back with zero coverage as
-well, so the correction scan is losing the report somewhere between the worktree
-that produced it and the analysis that measures it. Both facts are recorded
-here, the second one unsolved. A worker allowed to propose tests a human
+demonstration runs also showed a correction to code the suite *does* exercise
+coming back with zero coverage as well, which was the scan not being handed the
+report it had just produced. That is fixed - the path is on the command line now
+- but it has not been proven by another run. A worker allowed to propose tests a human
 reviews, or a gate that does not measure coverage on corrections, are the two
 ways out of the first; neither is in place.
 
@@ -359,13 +358,16 @@ correction to lines the suite does exercise.
 
 That makes the second run's explanation wrong, and it is worth saying so: the
 coverage report is produced in the corrected worktree and the scanner runs after
-it, but the correction's analysis carries no coverage data for the corrected
-lines, so the gate measures zero. The scan of a correction commit does not yet
-get the report the cycle produced, and the next step is to capture the scanner's
-full output for that scan instead of its last 4000 characters and find out why.
-Until that is done, the honest statement is that the cycle's re-analysis of a
-corrected commit is not trustworthy, and the cycle blocks on it rather than
-publishing.
+it, but the correction's analysis carried no coverage data for the corrected
+lines, so the gate measured zero. The scan was relying on
+`sonar-project.properties` being found to read the report; it now names
+`-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info` on the command line as
+well, so the scan no longer depends on that file being located, and the whole
+scanner output is kept next to the evidence instead of only its last 4000
+characters, because the coverage sensor's own lines are thousands of characters
+above the end. `tests/sonar-scan-args.test.ts` pins the arguments. The cycle has
+not been re-run since that fix; what is written here is the history up to it,
+not a claim about what a fifth run would show.
 
 Two runs, one cycle. The first shows it refusing a worker that reached for the
 files that judge it. The second shows it accepting a correction that stayed
