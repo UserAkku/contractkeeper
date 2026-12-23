@@ -420,14 +420,14 @@ See `docs/SECURITY.md`.
 **Tirion** is the repair engine, and the tool this event asks about. It ran
 headless in an isolated git worktree (`--prompt-permission-mode fail-on-ask`,
 `--access workspace`), read the SonarQube findings the remediation cycle handed
-it, and wrote patches. Two commits in this repository are its work, and both
-were refused by our own gate:
+it, and wrote patches. Two of its patches were refused by our own gate. They are
+not in this repository's history, because nothing the gate refuses is ever
+pushed; each one is recorded in the run that produced it:
 
 - `54ad778` - a correction to `examples/catalog-api/server.ts` for
-  `typescript:S9383`. The consumer probes passed and the full suite exited 0;
-  the quality gate then refused to publish it on new-code coverage.
+  `typescript:S9383`, produced in [run 50563180859](https://github.com/UserAkku/contractkeeper/actions/runs/50563180859). The consumer probes passed and the full suite exited 0; the quality gate then refused to publish it on new-code coverage.
 - `5fdb30d` - a simplification of the two route patterns in the same file for
-  `typescript:S8786`. Same path: probes ok, suite exit 0, gate refused.
+  `typescript:S8786`, produced in [run 50564454713](https://github.com/UserAkku/contractkeeper/actions/runs/50564454713). Same path: probes ok, suite exit 0, gate refused.
 
 That refusal is the product working rather than a weakness. A patch is not
 accepted because the worker produced it; it is accepted because the evidence
