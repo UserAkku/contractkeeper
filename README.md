@@ -443,8 +443,8 @@ quota error. **SonarQube Cloud** is the acceptance gate, not an AI tool, and it
 is named here so the list is complete.
 
 The entry was reviewed against the event's criteria by an independent AI
-reviewer, Astra, before submission, and the last corrections to this README are
-the ones that review asked for.
+reviewer before submission. Its findings are not applied in this revision; every
+claim above stands on the link, run id or file path cited next to it.
 
 The repository itself was written with an AI coding assistant working in the
 editor under my direction. It wrote the code, the tests and most of the prose; I
